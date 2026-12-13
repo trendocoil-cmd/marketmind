@@ -166,6 +166,15 @@ export async function upsertGoogleUser(profile: { sub: string; email: string; em
   return user;
 }
 
+/** Re-send the verification email (rate limited by the caller). */
+export async function resendVerification(userId: string) {
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+  if (user.emailVerifiedAt) return;
+  const raw = await createToken("EMAIL_VERIFICATION", user.email, { userId: user.id });
+  const e = AUTH_EMAILS.verify;
+  await sendTransactionalEmail(user.email, user.locale, e.title[user.locale], e.body[user.locale], e.cta[user.locale], `${brand.appUrl}/verify-email?token=${raw}`);
+}
+
 export async function verifyEmail(raw: string) {
   const t = await consumeToken(raw, "EMAIL_VERIFICATION");
   if (t.userId) await prisma.user.update({ where: { id: t.userId }, data: { emailVerifiedAt: new Date() } });

@@ -1,0 +1,308 @@
+"use client";
+
+import { CheckCircle2, Lock, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useActionState, useState, useTransition } from "react";
+import { InstagramIcon } from "@/components/icons";
+import { MediaThumb, Uploader, type UploadedMedia } from "@/components/media/uploader";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { ChipGroup, ColorPicker } from "@/components/ui/chips";
+import { Field, FormAlert, SubmitButton, fieldError, type FormState } from "@/components/ui/form";
+import { Label, Textarea } from "@/components/ui/primitives";
+import { LOCALE_LABELS, type Locale } from "@/i18n/config";
+import type { Messages } from "@/i18n/messages";
+import { fmt } from "@/i18n/messages/define";
+import { cn } from "@/lib/cn";
+import { money } from "@/lib/format";
+import { choosePlan, launchTeam, nextStep, removeAsset, saveAudienceStep, saveBrandStep, saveBusinessStep, saveGoalsStep } from "./actions";
+
+type T = Messages<"onboarding">;
+
+function StepShell({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
+  return (
+    <div className="animate-fade-up">
+      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{title}</h1>
+      <p className="mt-2 text-muted">{subtitle}</p>
+      <div className="mt-8">{children}</div>
+    </div>
+  );
+}
+
+function Footer({ t, step, submitLabel, skip }: { t: T; step: number; submitLabel?: string; skip?: () => void }) {
+  return (
+    <div className="mt-8 flex flex-col-reverse items-stretch gap-3 border-t border-border pt-6 sm:flex-row sm:items-center sm:justify-between">
+      {step > 1 ? <Link href={`/onboarding?step=${step - 1}`} className={buttonVariants({ variant: "ghost" })}>{t.back}</Link> : <span />}
+      <div className="flex flex-col gap-3 sm:flex-row">
+        {skip && <Button type="button" variant="secondary" onClick={skip}>{t.skip}</Button>}
+        <SubmitButton variant="gradient" size="lg">{submitLabel ?? t.saveContinue}</SubmitButton>
+      </div>
+    </div>
+  );
+}
+
+function TextArea({ label, name, hint, defaultValue, placeholder, rows = 3 }: { label: string; name: string; hint?: string; defaultValue?: string; placeholder?: string; rows?: number }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={`f-${name}`}>{label}</Label>
+      <Textarea id={`f-${name}`} name={name} defaultValue={defaultValue} placeholder={placeholder} rows={rows} className="min-h-0" />
+      {hint && <p className="text-xs text-muted">{hint}</p>}
+    </div>
+  );
+}
+
+export interface BusinessDefaults {
+  name?: string; category?: string; description?: string; city?: string; address?: string; serviceArea?: string; phone?: string; whatsapp?: string; website?: string; languages?: string[]; products?: string; usp?: string;
+}
+
+export function BusinessStep({ t, d }: { t: T; d: BusinessDefaults }) {
+  const [state, action] = useActionState(saveBusinessStep, null);
+  const e = (n: string) => fieldError(state as FormState, n);
+  return (
+    <StepShell title={t.business.title} subtitle={t.business.subtitle}>
+      <form action={action} className="flex flex-col gap-5" noValidate>
+        <FormAlert state={state as FormState} />
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field label={t.business.name} name="name" required defaultValue={d.name} error={e("name")} />
+          <Field label={t.business.category} name="category" error={e("category")}>
+            <select id="f-category" name="category" defaultValue={d.category ?? ""} className="h-11 w-full rounded-xl border border-border bg-surface px-3 text-sm shadow-xs focus:border-brand focus:outline-none focus:ring-4 focus:ring-ring">
+              <option value="">{t.business.categoryPlaceholder}</option>
+              {Object.entries(t.categories).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </Field>
+        </div>
+        <TextArea label={t.business.description} name="description" defaultValue={d.description} placeholder={t.business.descriptionPlaceholder} />
+        <TextArea label={t.business.products} name="products" defaultValue={d.products} hint={t.business.productsHint} rows={4} />
+        <TextArea label={t.business.usp} name="usp" defaultValue={d.usp} hint={t.business.uspHint} />
+        <div className="grid gap-5 sm:grid-cols-3">
+          <Field label={t.business.city} name="city" defaultValue={d.city} />
+          <Field label={t.business.address} name="address" defaultValue={d.address} />
+          <Field label={t.business.serviceArea} name="serviceArea" defaultValue={d.serviceArea} />
+        </div>
+        <div className="grid gap-5 sm:grid-cols-3">
+          <Field label={t.business.phone} name="phone" type="tel" dir="ltr" defaultValue={d.phone} />
+          <Field label={t.business.whatsapp} name="whatsapp" type="tel" dir="ltr" defaultValue={d.whatsapp} />
+          <Field label={t.business.website} name="website" type="url" dir="ltr" placeholder="https://" defaultValue={d.website} error={e("website")} />
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label>{t.business.languages}</Label>
+          <ChipGroup name="languages" options={(["he", "ar", "en"] as Locale[]).map((l) => ({ value: l, label: LOCALE_LABELS[l] }))} defaultValue={d.languages?.length ? d.languages : ["he"]} />
+        </div>
+        <Footer t={t} step={1} />
+      </form>
+    </StepShell>
+  );
+}
+
+export interface AudienceDefaults { audienceDescription?: string; ageMin?: number | null; ageMax?: number | null; gender?: string | null; audienceType?: string; regions?: string; interests?: string; pains?: string }
+
+export function AudienceStep({ t, d }: { t: T; d: AudienceDefaults }) {
+  const [state, action] = useActionState(saveAudienceStep, null);
+  return (
+    <StepShell title={t.audience.title} subtitle={t.audience.subtitle}>
+      <form action={action} className="flex flex-col gap-5" noValidate>
+        <FormAlert state={state as FormState} />
+        <TextArea label={t.audience.description} name="audienceDescription" defaultValue={d.audienceDescription} placeholder={t.audience.descriptionPlaceholder} />
+        <div className="grid gap-5 sm:grid-cols-2">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label={t.audience.ageMin} name="ageMin" type="number" min={0} max={100} defaultValue={d.ageMin ?? 20} />
+            <Field label={t.audience.ageMax} name="ageMax" type="number" min={0} max={120} defaultValue={d.ageMax ?? 55} />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label>{t.audience.gender}</Label>
+            <ChipGroup name="gender" multiple={false} options={Object.entries(t.audience.genders).map(([value, label]) => ({ value, label }))} defaultValue={[d.gender ?? "all"]} />
+          </div>
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label>{t.audience.type}</Label>
+          <ChipGroup name="audienceType" multiple={false} options={Object.entries(t.audience.types).map(([value, label]) => ({ value, label }))} defaultValue={[d.audienceType ?? "B2C"]} />
+        </div>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field label={t.audience.regions} name="regions" hint={t.audience.regionsHint} defaultValue={d.regions} />
+          <Field label={t.audience.interests} name="interests" hint={t.audience.interestsHint} defaultValue={d.interests} />
+        </div>
+        <TextArea label={t.audience.pains} name="pains" hint={t.audience.painsHint} defaultValue={d.pains} />
+        <Footer t={t} step={2} />
+      </form>
+    </StepShell>
+  );
+}
+
+export function GoalsStep({ t, d }: { t: T; d: { goals: string[]; offers?: string } }) {
+  const [state, action] = useActionState(saveGoalsStep, null);
+  return (
+    <StepShell title={t.goals.title} subtitle={t.goals.subtitle}>
+      <form action={action} className="flex flex-col gap-6" noValidate>
+        <FormAlert state={state as FormState} />
+        <ChipGroup name="goals" max={3} options={Object.entries(t.goals.options).map(([value, label]) => ({ value, label }))} defaultValue={d.goals} className="gap-2.5" />
+        <TextArea label={t.goals.offers} name="offers" hint={t.goals.offersHint} defaultValue={d.offers} />
+        <Footer t={t} step={3} />
+      </form>
+    </StepShell>
+  );
+}
+
+export function BrandStep({ t, d }: { t: T; d: { styles: string[]; customStyle?: string; tone?: string; colors: string[]; doNotSay?: string; ctas?: string; hashtags?: string } }) {
+  const [state, action] = useActionState(saveBrandStep, null);
+  return (
+    <StepShell title={t.brand.title} subtitle={t.brand.subtitle}>
+      <form action={action} className="flex flex-col gap-6" noValidate>
+        <FormAlert state={state as FormState} />
+        <div className="flex flex-col gap-2">
+          <Label>{t.brand.styles}</Label>
+          <ChipGroup name="styles" max={3} options={Object.entries(t.brand.styleOptions).map(([value, label]) => ({ value, label }))} defaultValue={d.styles} />
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label>{t.brand.tone}</Label>
+          <ChipGroup name="tone" multiple={false} options={Object.entries(t.brand.toneOptions).map(([value, label]) => ({ value, label }))} defaultValue={d.tone ? [d.tone] : ["friendly"]} />
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label>{t.brand.colors}</Label>
+          <ColorPicker name="colors" defaultValue={d.colors} addLabel={t.brand.addColor} />
+        </div>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <TextArea label={t.brand.ctas} name="ctas" hint={t.brand.ctasHint} defaultValue={d.ctas} />
+          <TextArea label={t.brand.doNotSay} name="doNotSay" hint={t.brand.doNotSayHint} defaultValue={d.doNotSay} />
+        </div>
+        <Field label={t.brand.hashtags} name="hashtags" hint={t.brand.hashtagsHint} dir="ltr" defaultValue={d.hashtags} />
+        <Footer t={t} step={4} />
+      </form>
+    </StepShell>
+  );
+}
+
+export type AssetItem = UploadedMedia & { type: string };
+
+export function AssetsStep({ t, assets }: { t: T; assets: AssetItem[] }) {
+  const [items, setItems] = useState(assets);
+  const [pending, start] = useTransition();
+  const types = Object.entries(t.assets.types) as [string, string][];
+  return (
+    <StepShell title={t.assets.title} subtitle={t.assets.subtitle}>
+      <div className="flex flex-col gap-6">
+        {types.map(([type, label]) => {
+          const mine = items.filter((i) => i.type === type);
+          return (
+            <section key={type} className="rounded-2xl border border-border bg-surface p-4">
+              <h3 className="mb-3 text-sm font-semibold">{label}</h3>
+              <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
+                {mine.map((m) => (
+                  <MediaThumb key={m.id} media={m} onRemove={() => start(async () => {
+                    if (m.assetId) await removeAsset({ assetId: m.assetId });
+                    setItems((cur) => cur.filter((x) => x.id !== m.id));
+                  })} />
+                ))}
+              </div>
+              <Uploader
+                compact
+                className={cn(mine.length && "mt-3")}
+                assetType={type}
+                multiple={type !== "LOGO"}
+                accept={type === "VIDEO" ? "video/*" : type === "LOGO" ? "image/*" : "image/*,video/*"}
+                labels={t.assets}
+                onUploaded={(m) => setItems((cur) => [...(type === "LOGO" ? cur.filter((x) => x.type !== "LOGO") : cur), { ...m, type }])}
+              />
+            </section>
+          );
+        })}
+        <form action={() => nextStep(5)}>
+          <Footer t={t} step={5} submitLabel={pending ? "…" : undefined} />
+        </form>
+      </div>
+    </StepShell>
+  );
+}
+
+export function SocialStep({ t, connected, mock, status }: { t: T; connected: string | null; mock: boolean; status?: string }) {
+  const statusMsg = status === "denied" ? t.social.denied : status === "error" || status === "no_account" ? t.social.error : status === "limit" ? t.social.limit : null;
+  return (
+    <StepShell title={t.social.title} subtitle={t.social.subtitle}>
+      <div className="flex flex-col gap-5">
+        {statusMsg && <FormAlert state={{ ok: false, error: statusMsg }} />}
+        <div className="flex flex-col items-center gap-5 rounded-3xl border border-border bg-surface p-8 text-center shadow-soft">
+          <span className="grid size-16 place-items-center rounded-2xl bg-[linear-gradient(45deg,#F58529,#DD2A7B,#8134AF,#515BD4)] text-white shadow-lift">
+            <InstagramIcon className="size-8" />
+          </span>
+          {connected ? (
+            <p className="flex items-center gap-2 text-lg font-semibold text-emerald-700"><CheckCircle2 className="size-5" />{fmt(t.social.connected, { username: connected })}</p>
+          ) : (
+            <>
+              <a href="/api/social/instagram/connect?back=/onboarding?step=6" className={buttonVariants({ variant: "gradient", size: "lg" })}>
+                <InstagramIcon className="size-5" /> {t.social.connect}
+              </a>
+              <p className="text-sm text-muted">{t.social.requirements}</p>
+              {mock && <p className="rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800">{t.social.mock}</p>}
+            </>
+          )}
+          <ul className="flex flex-col gap-2 text-sm text-muted sm:flex-row sm:gap-5">
+            {t.social.secure.map((s, i) => (
+              <li key={s} className="flex items-center gap-1.5">{i === 0 ? <ShieldCheck className="size-4 text-emerald-600" /> : <Lock className="size-4 text-emerald-600" />}{s}</li>
+            ))}
+          </ul>
+        </div>
+        <form action={() => nextStep(6)}>
+          <Footer t={t} step={6} submitLabel={connected ? t.saveContinue : t.skip} />
+        </form>
+      </div>
+    </StepShell>
+  );
+}
+
+export interface PlanOption { key: string; name: string; monthlyPrice: number; yearlyPrice: number | null; currency: string; isPopular: boolean; features: string[] }
+
+export function PlanStep({ t, plans, trialDays, locale, activePlan, perMonth, initialPlan }: { t: T; plans: PlanOption[]; trialDays: number; locale: Locale; activePlan: string | null; perMonth: string; initialPlan?: string }) {
+  const router = useRouter();
+  const [selected, setSelected] = useState(initialPlan && plans.some((p) => p.key === initialPlan) ? initialPlan : (plans.find((p) => p.isPopular)?.key ?? plans[0]?.key));
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+
+  if (activePlan) {
+    return (
+      <StepShell title={t.plan.title} subtitle={fmt(t.plan.active, { plan: activePlan })}>
+        <form action={launchTeam}>
+          <SubmitButton variant="gradient" size="lg" className="w-full">{t.plan.launch}</SubmitButton>
+        </form>
+      </StepShell>
+    );
+  }
+
+  const go = (trial: boolean) => start(async () => {
+    setError(null);
+    const r = await choosePlan({ plan: selected!, interval: "MONTH", trial });
+    if (!r.ok) setError(r.error);
+    else if (r.data?.checkoutUrl) router.push(r.data.checkoutUrl);
+  });
+
+  return (
+    <StepShell title={t.plan.title} subtitle={t.plan.subtitle}>
+      {error && <div className="mb-4"><FormAlert state={{ ok: false, error }} /></div>}
+      <div className="grid gap-4 md:grid-cols-3" role="radiogroup">
+        {plans.map((p) => (
+          <button
+            key={p.key}
+            type="button"
+            role="radio"
+            aria-checked={selected === p.key}
+            onClick={() => setSelected(p.key)}
+            className={cn("flex flex-col rounded-2xl border-2 bg-surface p-5 text-start transition", selected === p.key ? "border-brand shadow-lift" : "border-border hover:border-brand/40")}
+          >
+            <span className="flex items-center justify-between">
+              <span className="font-semibold">{p.name}</span>
+              {p.isPopular && <span className="rounded-full bg-brand-100 px-2 py-0.5 text-[11px] font-semibold text-brand-700">★</span>}
+            </span>
+            <span className="mt-2 text-2xl font-bold">{money(p.monthlyPrice, p.currency, locale)} <span className="text-sm font-normal text-muted">{perMonth}</span></span>
+            <ul className="mt-3 flex flex-col gap-1.5 text-sm text-muted">
+              {p.features.slice(0, 4).map((f) => <li key={f}>✓ {f}</li>)}
+            </ul>
+          </button>
+        ))}
+      </div>
+      <div className="mt-8 flex flex-col gap-3 border-t border-border pt-6 sm:flex-row sm:justify-end">
+        <Link href="/onboarding?step=6" className={buttonVariants({ variant: "ghost", className: "sm:me-auto" })}>{t.back}</Link>
+        {trialDays > 0 && <Button variant="gradient" size="lg" loading={pending} onClick={() => go(true)}>{fmt(t.plan.startTrial, { days: trialDays })}</Button>}
+        <Button variant={trialDays > 0 ? "secondary" : "gradient"} size="lg" loading={pending} onClick={() => go(false)}>{t.plan.subscribe}</Button>
+      </div>
+    </StepShell>
+  );
+}
+

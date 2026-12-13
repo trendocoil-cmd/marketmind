@@ -52,6 +52,31 @@ const en: Dictionary = {
     REJECTED: "Rejected",
     ARCHIVED: "Archived",
   },
+  ui: {
+    edit: "Edit", delete: "Delete", close: "Close", search: "Search", all: "All", none: "None", yes: "Yes", no: "No",
+    upgrade: "Upgrade", viewAll: "View all", optional: "Optional", copy: "Copy", copied: "Copied!", download: "Download",
+    upload: "Upload", retry: "Retry", confirm: "Confirm", next: "Next", previous: "Previous", done: "Done", saved: "Saved ✓",
+    notifications: "Notifications", markAllRead: "Mark all as read", noNotifications: "No new notifications",
+    profile: "My profile", admin: "Admin", help: "Help", today: "Today", more: "More", add: "Add", remove: "Remove",
+    areYouSure: "Are you sure?", menu: "Menu", switchBusiness: "Switch business", newBusiness: "New business", credits: "Credits",
+    trialEnds: "Trial ends in {days} days", aiWorking: "AI is working on it...", somethingWrong: "Something went wrong",
+    empty: "Nothing here yet", create: "Create", open: "Open", filter: "Filter", sort: "Sort", details: "Details",
+  },
+  contentType: { POST: "Post", CAROUSEL: "Carousel", REEL: "Reel", STORY: "Story" },
+  goal: {
+    PROMOTE_PRODUCT: "Promote a product", EDUCATIONAL: "Educational", OFFER: "Offer", BRAND_AWARENESS: "Brand awareness", EVENT: "Event",
+    TESTIMONIAL: "Testimonial", BEHIND_THE_SCENES: "Behind the scenes", ENGAGEMENT: "Engagement", OTHER: "Other",
+  },
+  role: { OWNER: "Owner", ADMIN: "Admin", MARKETING_MANAGER: "Marketing manager", VIEWER: "Viewer" },
+  auth: {
+    emailTaken: "An account with this email already exists. Try logging in.",
+    invalidCredentials: "Incorrect email or password.",
+    invalidLink: "This link is invalid or has expired.",
+    inviteOtherEmail: "This invite was sent to a different email. Log in with the right account.",
+    suspended: "This account is suspended. Please contact support.",
+    weakPassword: "Password needs at least 8 characters, including a letter and a number.",
+    wrongPassword: "Your current password is incorrect.",
+  },
   errors: {
     UNAUTHENTICATED: "Please log in to continue.",
     FORBIDDEN: "You don't have permission to do that.",
@@ -73,11 +98,8 @@ const en: Dictionary = {
     PAYMENT_FAILED: "The payment didn't go through. Check your card details and try again.",
     STORAGE_FAILED: "Saving the file failed. Please try again.",
     UPLOAD_REJECTED: "This file type or size isn't supported.",
+    PUBLISH_NO_MEDIA: "This content has no image or video. Add media and try again.",
     INTERNAL: "Something went wrong on our side. Please try again shortly.",
-  },
-  foundation: {
-    title: "Foundation ready",
-    subtitle: "Stage 1 complete: database, provider layer, queues, security and RTL.",
   },
 };
 

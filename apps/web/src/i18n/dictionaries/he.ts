@@ -51,6 +51,31 @@ const he = {
     REJECTED: "נדחה",
     ARCHIVED: "בארכיון",
   },
+  ui: {
+    edit: "עריכה", delete: "מחיקה", close: "סגירה", search: "חיפוש", all: "הכל", none: "אין", yes: "כן", no: "לא",
+    upgrade: "שדרוג", viewAll: "הצג הכל", optional: "אופציונלי", copy: "העתקה", copied: "הועתק!", download: "הורדה",
+    upload: "העלאה", retry: "נסה שוב", confirm: "אישור", next: "הבא", previous: "הקודם", done: "סיום", saved: "נשמר ✓",
+    notifications: "התראות", markAllRead: "סימון הכל כנקרא", noNotifications: "אין התראות חדשות",
+    profile: "הפרופיל שלי", admin: "ניהול מערכת", help: "עזרה", today: "היום", more: "עוד", add: "הוספה", remove: "הסרה",
+    areYouSure: "בטוח?", menu: "תפריט", switchBusiness: "החלפת עסק", newBusiness: "עסק חדש", credits: "קרדיטים",
+    trialEnds: "הניסיון מסתיים בעוד {days} ימים", aiWorking: "ה-AI עובד על זה...", somethingWrong: "משהו השתבש",
+    empty: "אין כאן עדיין כלום", create: "יצירה", open: "פתיחה", filter: "סינון", sort: "מיון", details: "פרטים",
+  },
+  contentType: { POST: "פוסט", CAROUSEL: "קרוסלה", REEL: "Reel", STORY: "סטורי" },
+  goal: {
+    PROMOTE_PRODUCT: "קידום מוצר", EDUCATIONAL: "תוכן מקצועי", OFFER: "מבצע", BRAND_AWARENESS: "מודעות למותג", EVENT: "אירוע",
+    TESTIMONIAL: "המלצת לקוח", BEHIND_THE_SCENES: "מאחורי הקלעים", ENGAGEMENT: "מעורבות", OTHER: "אחר",
+  },
+  role: { OWNER: "בעלים", ADMIN: "מנהל", MARKETING_MANAGER: "מנהל שיווק", VIEWER: "צופה" },
+  auth: {
+    emailTaken: "כבר קיים חשבון עם המייל הזה. נסו להתחבר.",
+    invalidCredentials: "המייל או הסיסמה שגויים.",
+    invalidLink: "הקישור לא תקין או שפג תוקפו.",
+    inviteOtherEmail: "ההזמנה נשלחה לכתובת מייל אחרת. התחברו עם החשבון הנכון.",
+    suspended: "החשבון הושעה. פנו לתמיכה.",
+    weakPassword: "הסיסמה צריכה לכלול לפחות 8 תווים, אות ומספר.",
+    wrongPassword: "הסיסמה הנוכחית שגויה.",
+  },
   errors: {
     UNAUTHENTICATED: "צריך להתחבר כדי להמשיך.",
     FORBIDDEN: "אין לך הרשאה לפעולה הזו.",
@@ -72,11 +97,8 @@ const he = {
     PAYMENT_FAILED: "התשלום לא עבר. בדוק את פרטי הכרטיס ונסה שוב.",
     STORAGE_FAILED: "שמירת הקובץ נכשלה. נסה שוב.",
     UPLOAD_REJECTED: "סוג הקובץ או הגודל שלו אינם נתמכים.",
+    PUBLISH_NO_MEDIA: "לתוכן הזה אין תמונה או וידאו. הוסיפו מדיה ונסו שוב.",
     INTERNAL: "משהו השתבש אצלנו. נסה שוב בעוד רגע.",
-  },
-  foundation: {
-    title: "התשתית מוכנה",
-    subtitle: "שלב 1 הושלם: מסד נתונים, שכבת ספקים, תורים, אבטחה ו-RTL.",
   },
 };
 

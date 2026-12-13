@@ -31,6 +31,11 @@ async function nextInvoiceNumber() {
   return `INV-${ym}-${String(count + 1).padStart(5, "0")}`;
 }
 
+function withStatus(path: string, status: string) {
+  const safe = path.startsWith("/") && !path.startsWith("//") ? path : "/app/billing";
+  return `${brand.appUrl}${safe}${safe.includes("?") ? "&" : "?"}status=${status}`;
+}
+
 export async function publicPlans() {
   return prisma.plan.findMany({ where: { isActive: true, isPublic: true }, orderBy: { sortOrder: "asc" }, include: { limits: true } });
 }
@@ -62,7 +67,7 @@ export async function startTrial(businessId: string, planKey: string, userId: st
 }
 
 /** Hosted checkout for a new subscription (or to convert a trial / change card). */
-export async function startCheckout(businessId: string, userId: string, planKey: string, interval: BillingInterval = "MONTH") {
+export async function startCheckout(businessId: string, userId: string, planKey: string, interval: BillingInterval = "MONTH", opts: { returnPath?: string } = {}) {
   const plan = await prisma.plan.findUnique({ where: { key: planKey } });
   if (!plan || !plan.isActive) throw new AppError("NOT_FOUND", "Plan not found");
   const { customer, locale } = await customerOf(businessId);
@@ -74,7 +79,7 @@ export async function startCheckout(businessId: string, userId: string, planKey:
   const provider = getPaymentProvider();
   const session = await provider.createCheckout({
     customer, amount, currency: plan.currency as "ILS", description: `${brand.name} ${plan.name} (${interval === "YEAR" ? "annual" : "monthly"})`,
-    reference: `sub:${pending.id}`, successUrl: `${brand.appUrl}/app/billing?status=success`, cancelUrl: `${brand.appUrl}/app/billing?status=canceled`,
+    reference: `sub:${pending.id}`, successUrl: withStatus(opts.returnPath ?? "/app/billing", "success"), cancelUrl: withStatus(opts.returnPath ?? "/app/billing", "canceled"),
     webhookUrl: `${brand.appUrl}/api/webhooks/payments`, saveCard: true, language: locale,
   });
   await prisma.subscription.update({ where: { id: pending.id }, data: { externalId: session.externalId } });

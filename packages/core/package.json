@@ -17,6 +17,7 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
-    "bullmq": "^6.7.14"
+    "bullmq": "^6.7.14",
+    "ioredis": "^5.11.1"
   }
 }

@@ -52,6 +52,31 @@ const ar: Dictionary = {
     REJECTED: "مرفوض",
     ARCHIVED: "مؤرشف",
   },
+  ui: {
+    edit: "تعديل", delete: "حذف", close: "إغلاق", search: "بحث", all: "الكل", none: "لا شيء", yes: "نعم", no: "لا",
+    upgrade: "ترقية", viewAll: "عرض الكل", optional: "اختياري", copy: "نسخ", copied: "تم النسخ!", download: "تنزيل",
+    upload: "رفع", retry: "إعادة المحاولة", confirm: "تأكيد", next: "التالي", previous: "السابق", done: "تم", saved: "تم الحفظ ✓",
+    notifications: "الإشعارات", markAllRead: "تحديد الكل كمقروء", noNotifications: "لا توجد إشعارات جديدة",
+    profile: "ملفي", admin: "الإدارة", help: "مساعدة", today: "اليوم", more: "المزيد", add: "إضافة", remove: "إزالة",
+    areYouSure: "هل أنت متأكد؟", menu: "القائمة", switchBusiness: "تبديل المشروع", newBusiness: "مشروع جديد", credits: "الأرصدة",
+    trialEnds: "تنتهي التجربة خلال {days} أيام", aiWorking: "الذكاء الاصطناعي يعمل على ذلك...", somethingWrong: "حدث خطأ ما",
+    empty: "لا يوجد شيء هنا بعد", create: "إنشاء", open: "فتح", filter: "تصفية", sort: "ترتيب", details: "التفاصيل",
+  },
+  contentType: { POST: "منشور", CAROUSEL: "منشور متعدد الصور", REEL: "ريل", STORY: "ستوري" },
+  goal: {
+    PROMOTE_PRODUCT: "ترويج منتج", EDUCATIONAL: "محتوى تعليمي", OFFER: "عرض", BRAND_AWARENESS: "الوعي بالعلامة", EVENT: "فعالية",
+    TESTIMONIAL: "شهادة عميل", BEHIND_THE_SCENES: "خلف الكواليس", ENGAGEMENT: "تفاعل", OTHER: "أخرى",
+  },
+  role: { OWNER: "المالك", ADMIN: "مدير", MARKETING_MANAGER: "مدير تسويق", VIEWER: "مشاهد" },
+  auth: {
+    emailTaken: "يوجد حساب بهذا البريد بالفعل. جرّب تسجيل الدخول.",
+    invalidCredentials: "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+    invalidLink: "الرابط غير صالح أو منتهي الصلاحية.",
+    inviteOtherEmail: "أُرسلت الدعوة إلى بريد آخر. سجّل الدخول بالحساب الصحيح.",
+    suspended: "تم تعليق الحساب. يرجى التواصل مع الدعم.",
+    weakPassword: "يجب أن تحتوي كلمة المرور على 8 أحرف على الأقل، بينها حرف ورقم.",
+    wrongPassword: "كلمة المرور الحالية غير صحيحة.",
+  },
   errors: {
     UNAUTHENTICATED: "يرجى تسجيل الدخول للمتابعة.",
     FORBIDDEN: "ليست لديك صلاحية لهذا الإجراء.",
@@ -73,11 +98,8 @@ const ar: Dictionary = {
     PAYMENT_FAILED: "لم تتم عملية الدفع. تحقق من بيانات البطاقة وحاول مجددًا.",
     STORAGE_FAILED: "فشل حفظ الملف. حاول مرة أخرى.",
     UPLOAD_REJECTED: "نوع الملف أو حجمه غير مدعوم.",
+    PUBLISH_NO_MEDIA: "لا يحتوي هذا المحتوى على صورة أو فيديو. أضف وسائط وحاول مجددًا.",
     INTERNAL: "حدث خطأ من جهتنا. حاول مجددًا بعد قليل.",
-  },
-  foundation: {
-    title: "البنية التحتية جاهزة",
-    subtitle: "اكتملت المرحلة 1: قاعدة البيانات، طبقة المزوّدين، الطوابير، الأمان ودعم RTL.",
   },
 };
 
