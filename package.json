@@ -1,0 +1,16 @@
+{
+  "name": "marketmind",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "dev": "npm run dev -w @marketmind/web",
+    "dev:worker": "npm run dev -w @marketmind/worker",
+    "build": "npm run build -w @marketmind/web",
+    "db:generate": "npm run generate -w @marketmind/db",
+    "db:push": "npm run push -w @marketmind/db",
+    "db:migrate": "npm run migrate -w @marketmind/db",
+    "db:seed": "npm run seed -w @marketmind/db",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "engines": { "node": ">=20" }
+}

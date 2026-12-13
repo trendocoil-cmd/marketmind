@@ -1,0 +1,94 @@
+/**
+ * Queue + job contracts shared by the web app (producer) and the worker (consumer).
+ * Heavy work never runs inside an HTTP request — the API enqueues and returns immediately.
+ */
+
+export const QUEUES = {
+  ai: "ai-generation", // text/strategy/captions/images
+  video: "video-generation", // reels: long-running, low concurrency
+  publish: "publishing",
+  analytics: "analytics",
+  notifications: "notifications",
+  billing: "billing",
+  maintenance: "maintenance",
+} as const;
+
+export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
+
+export interface JobPayloads {
+  // ai
+  "business.research": { businessId: string; agentRunId: string };
+  "strategy.monthly": { businessId: string; month: string; agentRunId: string };
+  "calendar.generate": { businessId: string; strategyId: string; agentRunId: string };
+  "onboarding.firstPlan": { businessId: string; agentRunId: string };
+  "content.generatePost": { businessId: string; contentItemId: string; agentRunId?: string };
+  "content.revise": { businessId: string; contentItemId: string; approvalId: string; request: string };
+  "image.generate": { businessId: string; contentItemId: string; versionId: string };
+  "report.monthly": { businessId: string; month: string };
+  "assistant.reply": { businessId: string; threadId: string; userId: string };
+  // video
+  "reel.generate": { businessId: string; contentItemId: string; agentRunId?: string };
+  "reel.render": { businessId: string; contentItemId: string; versionId: string };
+  // publishing
+  "publish.content": { businessId: string; contentItemId: string; publicationId: string };
+  // analytics
+  "analytics.fetchContent": { businessId: string; contentItemId: string };
+  "analytics.fetchAccount": { businessId: string; connectionId: string };
+  "analytics.learn": { businessId: string };
+  // notifications
+  "notify.deliver": { notificationId: string; channel: "EMAIL" | "WHATSAPP" };
+  // billing
+  "billing.renew": { subscriptionId: string };
+  // maintenance (repeatable)
+  "cron.dispatchScheduled": Record<string, never>;
+  "cron.refreshSocialTokens": Record<string, never>;
+  "cron.renewSubscriptions": Record<string, never>;
+  "cron.collectAnalytics": Record<string, never>;
+  "cron.monthlyCycle": Record<string, never>;
+}
+
+export type JobName = keyof JobPayloads;
+
+/** Which queue each job goes to. */
+export const JOB_QUEUE: Record<JobName, QueueName> = {
+  "business.research": QUEUES.ai,
+  "strategy.monthly": QUEUES.ai,
+  "calendar.generate": QUEUES.ai,
+  "onboarding.firstPlan": QUEUES.ai,
+  "content.generatePost": QUEUES.ai,
+  "content.revise": QUEUES.ai,
+  "image.generate": QUEUES.ai,
+  "report.monthly": QUEUES.ai,
+  "assistant.reply": QUEUES.ai,
+  "reel.generate": QUEUES.video,
+  "reel.render": QUEUES.video,
+  "publish.content": QUEUES.publish,
+  "analytics.fetchContent": QUEUES.analytics,
+  "analytics.fetchAccount": QUEUES.analytics,
+  "analytics.learn": QUEUES.analytics,
+  "notify.deliver": QUEUES.notifications,
+  "billing.renew": QUEUES.billing,
+  "cron.dispatchScheduled": QUEUES.maintenance,
+  "cron.refreshSocialTokens": QUEUES.maintenance,
+  "cron.renewSubscriptions": QUEUES.maintenance,
+  "cron.collectAnalytics": QUEUES.maintenance,
+  "cron.monthlyCycle": QUEUES.maintenance,
+};
+
+/** Retry policy: exponential backoff. Publishing: 3 attempts, then user notification + admin alert. */
+export const RETRY: Partial<Record<JobName, { attempts: number; backoffMs: number }>> = {
+  "publish.content": { attempts: 3, backoffMs: 60_000 },
+  "reel.render": { attempts: 3, backoffMs: 30_000 },
+  "notify.deliver": { attempts: 5, backoffMs: 15_000 },
+  "billing.renew": { attempts: 3, backoffMs: 6 * 3600_000 },
+};
+export const DEFAULT_RETRY = { attempts: 3, backoffMs: 10_000 };
+
+/** Recurring schedules (cron syntax, server timezone UTC). */
+export const CRON: Partial<Record<JobName, string>> = {
+  "cron.dispatchScheduled": "* * * * *", // every minute: enqueue due posts
+  "cron.refreshSocialTokens": "0 3 * * *",
+  "cron.renewSubscriptions": "0 * * * *",
+  "cron.collectAnalytics": "0 */6 * * *",
+  "cron.monthlyCycle": "0 6 25 * *", // 25th: next month strategy + calendar
+};

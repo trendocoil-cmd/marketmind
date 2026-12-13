@@ -1,0 +1,1288 @@
+// MarketMind AI — database schema
+// Conventions:
+//  * Money is stored in minor units (agorot / cents) as Int, with a currency code.
+//  * Secrets (OAuth tokens, provider API keys) are stored encrypted (AES-256-GCM, see @marketmind/core/crypto).
+//  * Every business-owned row carries businessId so tenant isolation can be enforced in one place.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────────── Enums ─────────────────────────────
+
+enum SystemRole {
+  USER
+  SUPPORT
+  SUPER_ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum TeamRole {
+  OWNER
+  ADMIN
+  MARKETING_MANAGER
+  VIEWER
+}
+
+enum Locale {
+  he
+  en
+  ar
+}
+
+enum TokenPurpose {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+  TEAM_INVITE
+}
+
+enum AudienceType {
+  B2B
+  B2C
+  BOTH
+}
+
+enum SocialPlatform {
+  INSTAGRAM
+  FACEBOOK
+  TIKTOK
+  LINKEDIN
+  PINTEREST
+}
+
+enum ConnectionStatus {
+  CONNECTED
+  EXPIRED
+  REVOKED
+  ERROR
+  DISCONNECTED
+}
+
+enum BillingInterval {
+  MONTH
+  YEAR
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  EXPIRED
+  INCOMPLETE
+}
+
+enum InvoiceStatus {
+  DRAFT
+  OPEN
+  PAID
+  VOID
+  FAILED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+}
+
+enum CreditType {
+  GENERATION // text / strategy / captions
+  IMAGE
+  VIDEO
+}
+
+enum CreditReason {
+  PLAN_GRANT
+  PURCHASE
+  ADMIN_GRANT
+  USAGE
+  REFUND
+  EXPIRY
+  REFERRAL
+  TRIAL
+}
+
+enum MediaKind {
+  IMAGE
+  VIDEO
+  AUDIO
+  DOCUMENT
+  FONT
+}
+
+enum MediaSource {
+  UPLOADED
+  GENERATED
+  PUBLISHED
+  IMPORTED
+}
+
+enum BrandAssetType {
+  LOGO
+  PRODUCT_IMAGE
+  BUSINESS_IMAGE
+  VIDEO
+  PREVIOUS_POST
+  BRAND_GUIDELINES
+  FONT
+  OTHER
+}
+
+enum ContentType {
+  POST
+  CAROUSEL
+  REEL
+  STORY
+}
+
+enum ContentStatus {
+  IDEA
+  RESEARCHING
+  GENERATING
+  DRAFT
+  WAITING_APPROVAL
+  CHANGES_REQUESTED
+  APPROVED
+  SCHEDULED
+  PUBLISHING
+  PUBLISHED
+  FAILED
+  REJECTED
+  ARCHIVED
+}
+
+enum ContentGoal {
+  PROMOTE_PRODUCT
+  EDUCATIONAL
+  OFFER
+  BRAND_AWARENESS
+  EVENT
+  TESTIMONIAL
+  BEHIND_THE_SCENES
+  ENGAGEMENT
+  OTHER
+}
+
+enum ContentOrigin {
+  AI
+  MANUAL
+}
+
+enum ApprovalDecision {
+  PENDING
+  APPROVED
+  CHANGES_REQUESTED
+  REJECTED
+}
+
+enum MessageChannel {
+  IN_APP
+  EMAIL
+  WHATSAPP
+}
+
+enum MessageAuthor {
+  USER
+  AI
+  SYSTEM
+}
+
+enum ApprovalMode {
+  ALWAYS_REQUIRE // every item needs explicit approval
+  AUTO_PUBLISH_APPROVED_TEMPLATES
+}
+
+enum CampaignStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+  CANCELED
+}
+
+enum CalendarEventType {
+  HOLIDAY
+  CAMPAIGN
+  BIRTHDAY
+  REMINDER
+  CUSTOM
+}
+
+enum NotificationType {
+  CONTENT_READY
+  APPROVAL_REQUIRED
+  CONTENT_SCHEDULED
+  CONTENT_PUBLISHED
+  PUBLISH_FAILED
+  SUBSCRIPTION_EXPIRING
+  PAYMENT_FAILED
+  SOCIAL_DISCONNECTED
+  NEW_INSIGHT
+  CREDITS_LOW
+  MONTHLY_REPORT_READY
+  TEAM_INVITE
+  SYSTEM
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  WHATSAPP
+}
+
+enum AIProviderKind {
+  TEXT
+  IMAGE
+  VIDEO
+  VOICE
+  PRESENTER
+}
+
+enum AgentType {
+  BUSINESS_RESEARCH
+  TREND_RESEARCH
+  COMPETITOR_RESEARCH
+  MARKETING_STRATEGIST
+  CONTENT_CALENDAR
+  COPYWRITER
+  IMAGE_CREATOR
+  REEL_CREATOR
+  SOCIAL_MEDIA_MANAGER
+  ANALYTICS
+  BRAND_MANAGER
+  ASSISTANT
+}
+
+enum RunStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELED
+}
+
+enum InsightScope {
+  CONTENT_TYPE
+  POSTING_TIME
+  HOOK
+  CTA
+  TOPIC
+  VISUAL
+  AUDIENCE
+  GENERAL
+}
+
+// ───────────────────────────── Identity ─────────────────────────────
+
+model User {
+  id              String     @id @default(cuid())
+  email           String     @unique
+  emailVerifiedAt DateTime?
+  passwordHash    String? // null for OAuth-only accounts
+  name            String?
+  avatarUrl       String?
+  phone           String?
+  locale          Locale     @default(he)
+  timezone        String     @default("Asia/Jerusalem")
+  systemRole      SystemRole @default(USER)
+  status          UserStatus @default(ACTIVE)
+  lastLoginAt     DateTime?
+  referralCode    String?    @unique
+  referredById    String?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  deletedAt       DateTime?
+
+  referredBy    User?               @relation("Referrals", fields: [referredById], references: [id], onDelete: SetNull)
+  referrals     User[]              @relation("Referrals")
+  sessions      Session[]
+  oauthAccounts OAuthAccount[]
+  tokens        VerificationToken[]
+  memberships   TeamMember[]
+  notifications Notification[]
+  auditLogs     AuditLog[]          @relation("AuditActor")
+  approvals     Approval[]
+  chatThreads   ChatThread[]
+
+  @@index([status])
+}
+
+model Session {
+  id         String   @id // sha256 of the session token; the raw token only lives in the cookie
+  userId     String
+  expiresAt  DateTime
+  ipAddress  String?
+  userAgent  String?
+  activeBusinessId String?
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model OAuthAccount {
+  id                String   @id @default(cuid())
+  userId            String
+  provider          String // "google"
+  providerAccountId String
+  createdAt         DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model VerificationToken {
+  id         String       @id @default(cuid())
+  userId     String?
+  email      String
+  purpose    TokenPurpose
+  tokenHash  String       @unique
+  businessId String? // for team invites
+  role       TeamRole? // for team invites
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime     @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([email, purpose])
+}
+
+// ───────────────────────────── Business / Tenant ─────────────────────────────
+
+model Business {
+  id                  String    @id @default(cuid())
+  name                String
+  slug                String    @unique
+  industry            String?
+  category            String?
+  description         String?
+  website             String?
+  phone               String?
+  whatsapp            String?
+  address             String?
+  city                String?
+  country             String?   @default("IL")
+  serviceArea         String?
+  languages           Locale[]  @default([he])
+  timezone            String    @default("Asia/Jerusalem")
+  logoMediaId         String?
+  onboardingStep      Int       @default(0)
+  onboardingCompleted Boolean   @default(false)
+  // automation settings
+  approvalMode        ApprovalMode @default(ALWAYS_REQUIRE)
+  requireOwnerApproval Boolean  @default(false)
+  allowTeamApproval   Boolean   @default(true)
+  autoGenerateMonthly Boolean   @default(true)
+  autoSchedule        Boolean   @default(true)
+  autoAnalyze         Boolean   @default(true)
+  autoNextMonthPlan   Boolean   @default(true)
+  autoNotifyApproval  Boolean   @default(true)
+  suspendedAt         DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  deletedAt           DateTime?
+
+  profile           BusinessProfile?
+  members           TeamMember[]
+  brandAssets       BrandAsset[]
+  socialConnections SocialConnection[]
+  subscriptions     Subscription[]
+  creditBalances    CreditBalance[]
+  creditLedger      CreditLedger[]
+  aiUsage           AIUsage[]
+  contentItems      ContentItem[]
+  campaigns         Campaign[]
+  calendarEvents    CalendarItem[]
+  mediaFiles        MediaFile[]
+  analytics         AccountAnalytics[]
+  insights          PerformanceInsight[]
+  strategies        MarketingStrategy[]
+  reports           MonthlyReport[]
+  agentRuns         AgentRun[]
+  notifications     Notification[]
+  invoices          Invoice[]
+  payments          Payment[]
+  auditLogs         AuditLog[]
+  chatThreads       ChatThread[]
+  notificationPrefs NotificationPreference[]
+
+  @@index([createdAt])
+}
+
+/// The "Brand Brain": everything the AI agents need to know about a business.
+model BusinessProfile {
+  id                  String       @id @default(cuid())
+  businessId          String       @unique
+  // audience
+  audienceDescription String?
+  audienceAgeMin      Int?
+  audienceAgeMax      Int?
+  audienceGender      String? // "all" | "female" | "male"
+  audienceRegions     String[]
+  audienceInterests   String[]
+  customerTypes       String[]
+  audienceType        AudienceType @default(B2C)
+  // goals & brand
+  marketingGoals      String[] // more_sales | more_messages | more_leads | ...
+  brandStyles         String[] // modern | luxury | young | ...
+  customStyle         String?
+  toneOfVoice         String?
+  brandColors         String[] // hex codes
+  fonts               String[]
+  visualStyle         String?
+  // knowledge
+  products            Json? // [{name, description, price, imageMediaId}]
+  services            Json?
+  uniqueSellingPoints String[]
+  importantMessages   String[]
+  currentOffers       Json?
+  doNotSay            String[]
+  preferredCtas       String[]
+  preferredHashtags   String[]
+  competitors         Json? // [{name, instagramHandle, website}]
+  importantDates      Json? // [{label, date, recurring}]
+  contentLanguage     Locale       @default(he)
+  // AI-derived knowledge (Business Research Agent output, learned insights summary)
+  aiInsights          Json?
+  aiSummary           String?
+  lastResearchedAt    DateTime?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+}
+
+model TeamMember {
+  id         String   @id @default(cuid())
+  businessId String
+  userId     String
+  role       TeamRole @default(VIEWER)
+  createdAt  DateTime @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, userId])
+  @@index([userId])
+}
+
+// ───────────────────────────── Media / Storage ─────────────────────────────
+
+model MediaFile {
+  id           String      @id @default(cuid())
+  businessId   String
+  kind         MediaKind
+  source       MediaSource @default(UPLOADED)
+  storageKey   String      @unique // e.g. businesses/{businessId}/uploads/{id}.jpg
+  thumbnailKey String?
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  width        Int?
+  height       Int?
+  durationSec  Float?
+  tags         String[]
+  altText      String?
+  uploadedById String?
+  createdAt    DateTime    @default(now())
+  deletedAt    DateTime?
+
+  business    Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  brandAssets BrandAsset[]
+  contentMedia ContentMedia[]
+
+  @@index([businessId, kind, createdAt])
+}
+
+model BrandAsset {
+  id         String         @id @default(cuid())
+  businessId String
+  mediaId    String
+  type       BrandAssetType
+  label      String?
+  createdAt  DateTime       @default(now())
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  media    MediaFile @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, type])
+}
+
+// ───────────────────────────── Social ─────────────────────────────
+
+model SocialConnection {
+  id                    String           @id @default(cuid())
+  businessId            String
+  platform              SocialPlatform
+  externalAccountId     String // e.g. IG business account id
+  username              String?
+  displayName           String?
+  profileImageUrl       String?
+  pageId                String? // Facebook page linked to IG
+  accessTokenEncrypted  String
+  refreshTokenEncrypted String?
+  tokenExpiresAt        DateTime?
+  scopes                String[]
+  status                ConnectionStatus @default(CONNECTED)
+  lastError             String?
+  lastSyncedAt          DateTime?
+  connectedById         String?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  business     Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  publications Publication[]
+  analytics    AccountAnalytics[]
+
+  @@unique([businessId, platform, externalAccountId])
+  @@index([status, tokenExpiresAt])
+}
+
+// ───────────────────────────── Plans / Billing ─────────────────────────────
+
+model Plan {
+  id               String   @id @default(cuid())
+  key              String   @unique // basic | growth | pro | agency
+  name             String
+  nameI18n         Json? // {he, en, ar}
+  description      Json?
+  features         Json? // [{he,en,ar}] for pricing cards
+  monthlyPrice     Int // minor units
+  yearlyPrice      Int?
+  currency         String   @default("ILS")
+  trialDays        Int      @default(0)
+  isActive         Boolean  @default(true)
+  isPublic         Boolean  @default(true)
+  isPopular        Boolean  @default(false)
+  sortOrder        Int      @default(0)
+  // Credits granted each billing period
+  generationCredits Int     @default(0)
+  imageCredits     Int      @default(0)
+  videoCredits     Int      @default(0)
+  externalPriceIds Json? // per payment provider: {cardcom: {...}}
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  limits        PlanLimit[]
+  subscriptions Subscription[]
+}
+
+/// Key/value limits so new limits can be added without migrations.
+/// Known keys: posts_per_month, reels_per_month, stories_per_month, ai_images, ai_videos,
+/// brand_accounts, social_accounts, team_members, storage_mb, analytics_level (0-2),
+/// feature.competitor_research, feature.trend_research, feature.whatsapp_approval, feature.priority_generation
+model PlanLimit {
+  id     String @id @default(cuid())
+  planId String
+  key    String
+  value  Int // -1 = unlimited, 0/1 for booleans
+
+  plan Plan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, key])
+}
+
+model Subscription {
+  id                   String             @id @default(cuid())
+  businessId           String
+  planId               String
+  status               SubscriptionStatus @default(INCOMPLETE)
+  interval             BillingInterval    @default(MONTH)
+  priceAmount          Int // price locked at purchase
+  currency             String             @default("ILS")
+  paymentProvider      String // cardcom | tranzila | payplus | mock
+  externalId           String? // provider subscription / recurring id
+  paymentMethodToken   String? // encrypted card token from provider (never raw card data)
+  paymentMethodLast4   String?
+  paymentMethodBrand   String?
+  currentPeriodStart   DateTime
+  currentPeriodEnd     DateTime
+  trialEndsAt          DateTime?
+  cancelAtPeriodEnd    Boolean            @default(false)
+  canceledAt           DateTime?
+  failedPaymentCount   Int                @default(0)
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  plan     Plan      @relation(fields: [planId], references: [id])
+  invoices Invoice[]
+
+  @@index([businessId, status])
+  @@index([status, currentPeriodEnd])
+}
+
+model Invoice {
+  id              String        @id @default(cuid())
+  businessId      String
+  subscriptionId  String?
+  number          String        @unique
+  status          InvoiceStatus @default(OPEN)
+  amount          Int
+  taxAmount       Int           @default(0)
+  currency        String        @default("ILS")
+  description     String?
+  lineItems       Json?
+  externalId      String?
+  documentUrl     String? // legal tax invoice (חשבונית מס) from provider
+  periodStart     DateTime?
+  periodEnd       DateTime?
+  paidAt          DateTime?
+  createdAt       DateTime      @default(now())
+
+  business     Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  payments     Payment[]
+
+  @@index([businessId, createdAt])
+}
+
+model Payment {
+  id            String        @id @default(cuid())
+  businessId    String
+  invoiceId     String?
+  provider      String
+  externalId    String?
+  amount        Int
+  currency      String        @default("ILS")
+  status        PaymentStatus @default(PENDING)
+  failureReason String?
+  raw           Json? // sanitized provider payload
+  createdAt     DateTime      @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  invoice  Invoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+
+  @@unique([provider, externalId])
+  @@index([businessId, createdAt])
+}
+
+/// Extra credit packs sold on top of a plan.
+model CreditPack {
+  id        String     @id @default(cuid())
+  key       String     @unique
+  name      Json
+  type      CreditType
+  amount    Int
+  price     Int
+  currency  String     @default("ILS")
+  isActive  Boolean    @default(true)
+  createdAt DateTime   @default(now())
+}
+
+model CreditBalance {
+  id         String     @id @default(cuid())
+  businessId String
+  type       CreditType
+  balance    Int        @default(0)
+  updatedAt  DateTime   @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, type])
+}
+
+/// Append-only ledger; CreditBalance is the cached sum.
+model CreditLedger {
+  id         String       @id @default(cuid())
+  businessId String
+  type       CreditType
+  delta      Int
+  reason     CreditReason
+  refType    String? // "aiUsage" | "payment" | "admin"
+  refId      String?
+  note       String?
+  createdAt  DateTime     @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, createdAt])
+}
+
+// ───────────────────────────── AI layer ─────────────────────────────
+
+model AIProvider {
+  id              String         @id @default(cuid())
+  kind            AIProviderKind
+  key             String // adapter key in code, e.g. "anthropic", "openai-image", "mock"
+  name            String
+  isEnabled       Boolean        @default(true)
+  priority        Int            @default(100) // lower = tried first; next ones are fallbacks
+  model           String?
+  apiKeyEncrypted String?
+  config          Json?
+  // cost model, minor units of USD cents * 100 (i.e. 1/10000 USD) for precision
+  costPerUnit     Int            @default(0)
+  costUnit        String         @default("request") // request | 1k_tokens | image | second
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  usage AIUsage[]
+
+  @@unique([kind, key])
+  @@index([kind, isEnabled, priority])
+}
+
+model AIUsage {
+  id           String         @id @default(cuid())
+  businessId   String
+  providerId   String?
+  kind         AIProviderKind
+  agent        AgentType?
+  operation    String // "caption" | "image" | "reel" | ...
+  inputTokens  Int?
+  outputTokens Int?
+  units        Float          @default(1)
+  costMicros   Int            @default(0) // provider cost in 1/1,000,000 USD
+  creditType   CreditType?
+  creditsUsed  Int            @default(0)
+  success      Boolean        @default(true)
+  latencyMs    Int?
+  agentRunId   String?
+  createdAt    DateTime       @default(now())
+
+  business Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  provider AIProvider? @relation(fields: [providerId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, createdAt])
+  @@index([createdAt])
+}
+
+model AgentRun {
+  id          String    @id @default(cuid())
+  businessId  String
+  agent       AgentType
+  status      RunStatus @default(QUEUED)
+  input       Json?
+  output      Json?
+  error       String?
+  progressMsg String? // "Researching your business..."
+  jobId       String?
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, agent, createdAt])
+}
+
+model MarketingStrategy {
+  id             String   @id @default(cuid())
+  businessId     String
+  month          String // "2026-12"
+  title          String?
+  goals          Json?
+  contentPillars Json?
+  contentMix     Json? // {educational: 40, promotional: 30, ...}
+  campaignIdeas  Json?
+  promotions     Json?
+  postingPlan    Json? // frequency + best times
+  summary        String?
+  isActive       Boolean  @default(true)
+  agentRunId     String?
+  createdAt      DateTime @default(now())
+
+  business Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  items    ContentItem[]
+
+  @@index([businessId, month])
+}
+
+// ───────────────────────────── Content ─────────────────────────────
+
+model Campaign {
+  id          String         @id @default(cuid())
+  businessId  String
+  name        String
+  goal        String?
+  offer       String?
+  products    Json?
+  startDate   DateTime
+  endDate     DateTime
+  status      CampaignStatus @default(DRAFT)
+  occasionKey String? // "black_friday" | "ramadan" | ...
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  business Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  items    ContentItem[]
+
+  @@index([businessId, startDate])
+}
+
+/// Base record for every piece of content. Type-specific data lives in Post/Reel/Story.
+model ContentItem {
+  id               String        @id @default(cuid())
+  businessId       String
+  type             ContentType
+  status           ContentStatus @default(IDEA)
+  origin           ContentOrigin @default(AI)
+  goal             ContentGoal?
+  platform         SocialPlatform @default(INSTAGRAM)
+  title            String?
+  topic            String?
+  pillar           String?
+  scheduledAt      DateTime?
+  publishedAt      DateTime?
+  currentVersionId String?       @unique
+  campaignId       String?
+  strategyId       String?
+  createdById      String?
+  // AI content score (recommendation only — never a promise)
+  scoreHook        Int?
+  scoreVisual      Int?
+  scoreCta         Int?
+  scoreBrandMatch  Int?
+  scorePotential   Int?
+  lastError        String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  archivedAt       DateTime?
+
+  business       Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  campaign       Campaign?          @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  strategy       MarketingStrategy? @relation(fields: [strategyId], references: [id], onDelete: SetNull)
+  currentVersion ContentVersion?    @relation("CurrentVersion", fields: [currentVersionId], references: [id], onDelete: SetNull)
+  versions       ContentVersion[]   @relation("Versions")
+  post           Post?
+  reel           Reel?
+  story          Story?
+  approvals      Approval[]
+  publications   Publication[]
+  metrics        ContentAnalytics[]
+  calendarItems  CalendarItem[]
+
+  @@index([businessId, status])
+  @@index([businessId, scheduledAt])
+  @@index([status, scheduledAt])
+}
+
+/// Immutable snapshot of the creative at a point in time.
+model ContentVersion {
+  id            String        @id @default(cuid())
+  contentItemId String
+  number        Int
+  hook          String?
+  caption       String?
+  cta           String?
+  hashtags      String[]
+  headline      String?
+  textOverlay   String?
+  script        Json? // reel: {scenes:[{visual, voiceover, overlay, durationSec}], voiceover, music}
+  visualPrompt  String?
+  changeRequest String? // what the user asked for that produced this version
+  changeSummary String? // AI summary of the diff
+  createdBy     MessageAuthor @default(AI)
+  createdById   String?
+  createdAt     DateTime      @default(now())
+
+  contentItem ContentItem    @relation("Versions", fields: [contentItemId], references: [id], onDelete: Cascade)
+  currentOf   ContentItem?   @relation("CurrentVersion")
+  media       ContentMedia[]
+  approvals   Approval[]
+
+  @@unique([contentItemId, number])
+}
+
+model ContentMedia {
+  id        String   @id @default(cuid())
+  versionId String
+  mediaId   String
+  position  Int      @default(0)
+  role      String   @default("main") // main | thumbnail | cover | slide | voiceover | music
+
+  version ContentVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  media   MediaFile      @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@index([versionId])
+}
+
+model Post {
+  id            String  @id @default(cuid())
+  contentItemId String  @unique
+  isCarousel    Boolean @default(false)
+  aspectRatio   String  @default("4:5")
+  altText       String?
+
+  contentItem ContentItem @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+}
+
+model Reel {
+  id             String  @id @default(cuid())
+  contentItemId  String  @unique
+  durationSec    Int?
+  aspectRatio    String  @default("9:16")
+  musicSuggestion String?
+  hasVoiceover   Boolean @default(false)
+  hasSubtitles   Boolean @default(true)
+  hasPresenter   Boolean @default(false)
+  renderStatus   RunStatus?
+  renderJobId    String?
+  shareToFeed    Boolean @default(true)
+
+  contentItem ContentItem @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+}
+
+model Story {
+  id            String  @id @default(cuid())
+  contentItemId String  @unique
+  durationSec   Int?
+  stickers      Json?
+  linkUrl       String?
+
+  contentItem ContentItem @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+}
+
+model Approval {
+  id            String           @id @default(cuid())
+  contentItemId String
+  versionId     String
+  decision      ApprovalDecision @default(PENDING)
+  channel       MessageChannel   @default(IN_APP)
+  decidedById   String?
+  decidedAt     DateTime?
+  note          String?
+  createdAt     DateTime         @default(now())
+
+  contentItem ContentItem       @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+  version     ContentVersion    @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  decidedBy   User?             @relation(fields: [decidedById], references: [id], onDelete: SetNull)
+  messages    ApprovalMessage[]
+
+  @@index([contentItemId, createdAt])
+  @@index([decision])
+}
+
+/// The change-request chat between the owner and the AI.
+model ApprovalMessage {
+  id         String         @id @default(cuid())
+  approvalId String
+  author     MessageAuthor
+  authorId   String?
+  channel    MessageChannel @default(IN_APP)
+  body       String
+  meta       Json?
+  createdAt  DateTime       @default(now())
+
+  approval Approval @relation(fields: [approvalId], references: [id], onDelete: Cascade)
+
+  @@index([approvalId, createdAt])
+}
+
+model Publication {
+  id             String         @id @default(cuid())
+  contentItemId  String
+  connectionId   String
+  platform       SocialPlatform
+  status         RunStatus      @default(QUEUED)
+  externalId     String? // IG media id
+  permalink      String?
+  attempts       Int            @default(0)
+  lastError      String?
+  errorCode      String?
+  publishedAt    DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  contentItem ContentItem      @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+  connection  SocialConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@index([contentItemId])
+}
+
+model CalendarItem {
+  id            String            @id @default(cuid())
+  businessId    String
+  type          CalendarEventType
+  title         String
+  description   String?
+  date          DateTime
+  allDay        Boolean           @default(true)
+  occasionKey   String?
+  contentItemId String?
+  suggested     Boolean           @default(false) // AI suggested campaign opportunity
+  createdAt     DateTime          @default(now())
+
+  business    Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  contentItem ContentItem? @relation(fields: [contentItemId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, date])
+}
+
+// ───────────────────────────── Analytics & learning ─────────────────────────────
+
+/// Per-content metrics snapshot (fetched periodically by the analytics worker).
+model ContentAnalytics {
+  id             String   @id @default(cuid())
+  contentItemId  String
+  capturedAt     DateTime @default(now())
+  views          Int      @default(0)
+  reach          Int      @default(0)
+  impressions    Int      @default(0)
+  likes          Int      @default(0)
+  comments       Int      @default(0)
+  shares         Int      @default(0)
+  saves          Int      @default(0)
+  clicks         Int      @default(0)
+  engagementRate Float    @default(0)
+  raw            Json?
+
+  contentItem ContentItem @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+
+  @@index([contentItemId, capturedAt])
+}
+
+/// Daily account-level metrics.
+model AccountAnalytics {
+  id           String   @id @default(cuid())
+  businessId   String
+  connectionId String
+  date         DateTime @db.Date
+  followers    Int      @default(0)
+  followerDelta Int     @default(0)
+  reach        Int      @default(0)
+  impressions  Int      @default(0)
+  profileViews Int      @default(0)
+  websiteClicks Int     @default(0)
+  raw          Json?
+
+  business   Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  connection SocialConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@unique([connectionId, date])
+  @@index([businessId, date])
+}
+
+/// Learned facts about what works for a business. Fed back into every generation.
+model PerformanceInsight {
+  id         String       @id @default(cuid())
+  businessId String
+  scope      InsightScope
+  title      String // "Reels with people in frame got 2x views"
+  detail     String?
+  evidence   Json?
+  confidence Float        @default(0.5)
+  isActive   Boolean      @default(true)
+  isDismissed Boolean     @default(false)
+  createdAt  DateTime     @default(now())
+  expiresAt  DateTime?
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, isActive])
+}
+
+model MonthlyReport {
+  id              String   @id @default(cuid())
+  businessId      String
+  month           String // "2026-11"
+  summary         String?
+  metrics         Json?
+  bestContent     Json?
+  worstContent    Json?
+  recommendations Json?
+  nextMonthPlan   Json?
+  createdAt       DateTime @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, month])
+}
+
+// ───────────────────────────── Assistant chat ─────────────────────────────
+
+model ChatThread {
+  id         String   @id @default(cuid())
+  businessId String
+  userId     String
+  title      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  business Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages ChatMessage[]
+
+  @@index([businessId, userId, updatedAt])
+}
+
+model ChatMessage {
+  id        String        @id @default(cuid())
+  threadId  String
+  author    MessageAuthor
+  body      String
+  meta      Json? // suggested actions, created content ids
+  createdAt DateTime      @default(now())
+
+  thread ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+}
+
+// ───────────────────────────── Notifications ─────────────────────────────
+
+model Notification {
+  id         String              @id @default(cuid())
+  businessId String?
+  userId     String
+  type       NotificationType
+  title      String
+  body       String?
+  link       String?
+  data       Json?
+  readAt     DateTime?
+  createdAt  DateTime            @default(now())
+
+  business   Business?            @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user       User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveries NotificationDelivery[]
+
+  @@index([userId, readAt, createdAt])
+}
+
+model NotificationDelivery {
+  id             String              @id @default(cuid())
+  notificationId String
+  channel        NotificationChannel
+  status         RunStatus           @default(QUEUED)
+  attempts       Int                 @default(0)
+  error          String?
+  sentAt         DateTime?
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+}
+
+model NotificationPreference {
+  id         String              @id @default(cuid())
+  businessId String
+  userId     String
+  type       NotificationType
+  channel    NotificationChannel
+  enabled    Boolean             @default(true)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, userId, type, channel])
+}
+
+// ───────────────────────────── Ops / Admin ─────────────────────────────
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  businessId String?
+  action     String // "content.approved" | "subscription.changed" | "social.connected" | ...
+  targetType String?
+  targetId   String?
+  metadata   Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  actor    User?     @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  business Business? @relation(fields: [businessId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, createdAt])
+  @@index([action, createdAt])
+}
+
+/// Technical error log for admins (user-facing messages stay friendly).
+model SystemError {
+  id         String   @id @default(cuid())
+  source     String // "worker:publish" | "api:/api/content"
+  code       String?
+  message    String
+  stack      String?
+  businessId String?
+  context    Json?
+  resolved   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@index([resolved, createdAt])
+}
+
+/// Mirror of important background jobs for visibility in the admin panel.
+model JobRecord {
+  id          String    @id @default(cuid())
+  queue       String
+  name        String
+  bullJobId   String?
+  businessId  String?
+  status      RunStatus @default(QUEUED)
+  attempts    Int       @default(0)
+  payload     Json?
+  result      Json?
+  error       String?
+  createdAt   DateTime  @default(now())
+  finishedAt  DateTime?
+
+  @@index([queue, status, createdAt])
+  @@index([businessId])
+}
+
+model SupportTicket {
+  id         String   @id @default(cuid())
+  businessId String?
+  userId     String?
+  email      String
+  subject    String
+  message    String
+  status     String   @default("open") // open | pending | closed
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([status, createdAt])
+}
+
+// ───────────────────────────── Site content (admin-managed) ─────────────────────────────
+
+model Testimonial {
+  id            String   @id @default(cuid())
+  businessName  String
+  ownerName     String
+  photoUrl      String?
+  review        Json // {he, en, ar}
+  result        Json? // {he: "+240% reach"}
+  rating        Int      @default(5)
+  isPublished   Boolean  @default(false)
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+}
+
+model FaqItem {
+  id          String   @id @default(cuid())
+  question    Json
+  answer      Json
+  category    String   @default("general")
+  isPublished Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+}
+
+/// Global settings editable from the admin panel (trial terms, branding overrides, feature flags).
+model AppSetting {
+  key       String   @id // "trial" | "branding" | "features"
+  value     Json
+  updatedAt DateTime @updatedAt
+}
