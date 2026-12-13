@@ -12,6 +12,7 @@
   "dependencies": {
     "@marketmind/core": "*",
     "@marketmind/db": "*",
+    "@marketmind/services": "*",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "dotenv": "^17.4.2",

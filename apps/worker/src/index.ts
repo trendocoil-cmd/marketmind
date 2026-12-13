@@ -1,14 +1,13 @@
 import { UnrecoverableError, Worker, type Job } from "bullmq";
-import { CRON, JOB_QUEUE, QUEUES, type JobName, type QueueName } from "@marketmind/core";
+import { CRON, JOB_QUEUE, QUEUES, createLogger, toAppError, type JobName, type QueueName } from "@marketmind/core";
 import { getQueue, redisConnection } from "@marketmind/core/queue/client";
-import { createLogger, toAppError } from "@marketmind/core";
 import { prisma } from "@marketmind/db";
-import { handlers } from "./handlers/index";
+import { finalFailure, runJob } from "@marketmind/services/jobs/runner";
 
 /**
- * Worker process: consumes every queue, runs the scheduler (repeatable cron jobs),
- * mirrors job state to JobRecord, and logs technical failures to SystemError for the admin panel.
- * Scale horizontally by running more instances; concurrency is per queue.
+ * Worker process: consumes every queue, runs the scheduler (repeatable cron jobs), mirrors job state
+ * to JobRecord and logs technical failures for the admin panel. Handlers live in @marketmind/services
+ * (shared with the dev inline driver). Scale horizontally by running more instances.
  */
 const log = createLogger("worker");
 
@@ -22,47 +21,31 @@ const CONCURRENCY: Record<QueueName, number> = {
   [QUEUES.maintenance]: 1,
 };
 
-async function process(job: Job) {
-  const name = job.name as JobName;
-  const handler = handlers[name];
-  if (!handler) throw new Error(`No handler for job "${name}"`);
-  log.info("job.start", { id: job.id, name, attempt: job.attemptsMade + 1 });
-  const started = Date.now();
-  let result: unknown;
+type Payload = Record<string, unknown> & { __recordId?: string };
+
+async function process(job: Job<Payload>) {
+  const { __recordId, ...data } = job.data;
   try {
-    result = await handler(job.data as never, { job, log });
+    return await runJob(job.name as JobName, data as never, { recordId: __recordId, attempt: job.attemptsMade + 1 });
   } catch (err) {
     const appErr = toAppError(err);
     // Non-retryable errors (validation, token revoked, plan limit...) skip the remaining attempts.
-    if (!appErr.retryable) throw new UnrecoverableError(`${appErr.code}: ${appErr.message}`);
+    if (!appErr.retryable) {
+      await finalFailure(job.name as JobName, data as never, appErr, { recordId: __recordId, attempt: job.attemptsMade + 1 });
+      throw new UnrecoverableError(`${appErr.code}: ${appErr.message}`);
+    }
     throw appErr;
   }
-  log.info("job.done", { id: job.id, name, ms: Date.now() - started });
-  return result;
 }
 
-async function onFailed(job: Job | undefined, err: Error) {
+async function onFailed(job: Job<Payload> | undefined, err: Error) {
   if (!job) return;
-  const unrecoverable = err instanceof UnrecoverableError || err.name === "UnrecoverableError";
-  const appErr = unrecoverable ? toAppError(new Error(err.message)) : toAppError(err);
-  const final = unrecoverable || job.attemptsMade >= (job.opts.attempts ?? 1);
-  log.error("job.failed", { id: job.id, name: job.name, attempt: job.attemptsMade, final, code: appErr.code, error: appErr.message });
+  if (err instanceof UnrecoverableError || err.name === "UnrecoverableError") return; // already handled
+  const final = job.attemptsMade >= (job.opts.attempts ?? 1);
+  log.warn("job.failed", { id: job.id, name: job.name, attempt: job.attemptsMade, final, error: err.message });
   if (!final) return;
-  const data = job.data as { businessId?: string };
-  await prisma.systemError
-    .create({
-      data: {
-        source: `worker:${job.name}`,
-        code: appErr.code,
-        message: appErr.message,
-        stack: appErr.stack?.slice(0, 4000),
-        businessId: data.businessId,
-        context: { jobId: job.id, attempts: job.attemptsMade },
-      },
-    })
-    .catch((e) => log.error("Could not record SystemError", { error: (e as Error).message }));
-  // Job-specific final-failure hooks (e.g. publish → notify owner + admin alert)
-  await handlers[job.name as JobName]?.onFinalFailure?.(job.data as never, appErr).catch(() => undefined);
+  const { __recordId, ...data } = job.data;
+  await finalFailure(job.name as JobName, data as never, err, { recordId: __recordId, attempt: job.attemptsMade });
 }
 
 async function registerCron() {
@@ -75,7 +58,7 @@ async function registerCron() {
 async function main() {
   const connection = redisConnection();
   const workers = (Object.values(QUEUES) as QueueName[]).map((queue) => {
-    const w = new Worker(queue, process, { connection, concurrency: CONCURRENCY[queue] });
+    const w = new Worker<Payload>(queue, process, { connection, concurrency: CONCURRENCY[queue] });
     w.on("failed", onFailed);
     w.on("error", (e) => log.error("worker.error", { queue, error: e.message }));
     return w;

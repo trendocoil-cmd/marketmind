@@ -10,7 +10,8 @@
   },
   "dependencies": {
     "@marketmind/core": "*",
-    "@marketmind/db": "*"
+    "@marketmind/db": "*",
+    "@marketmind/services": "*"
   },
   "devDependencies": {
     "@types/node": "^20.19.43",

@@ -394,6 +394,8 @@ model Business {
   autoAnalyze         Boolean   @default(true)
   autoNextMonthPlan   Boolean   @default(true)
   autoNotifyApproval  Boolean   @default(true)
+  whatsappApprovals   Boolean   @default(false) // send approval requests over WhatsApp (Pro feature)
+  defaultPostTime     String    @default("19:00") // HH:mm, used when the AI schedules content
   suspendedAt         DateTime?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
@@ -616,6 +618,7 @@ model Subscription {
   currentPeriodEnd     DateTime
   trialEndsAt          DateTime?
   cancelAtPeriodEnd    Boolean            @default(false)
+  pendingPlanId        String? // downgrade scheduled for the next renewal
   canceledAt           DateTime?
   failedPaymentCount   Int                @default(0)
   createdAt            DateTime           @default(now())

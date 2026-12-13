@@ -1,0 +1,249 @@
+import { z } from "zod";
+import type { ContentGoal, ContentItem, ContentType, ContentVersion } from "@marketmind/db";
+import { generateJson } from "../ai/runtime";
+import { agentSystemPrompt, pick, seeded, type BrandBrain } from "./brand";
+
+/**
+ * Creative agents: Copywriter (hooks, captions, CTA, hashtags, scripts), Reel Creator (scenes),
+ * and the reviser that applies the owner's change requests. Image/video production lives in content/production.ts.
+ */
+
+const Score = z.object({
+  hook: z.number().int().min(0).max(100),
+  visual: z.number().int().min(0).max(100),
+  cta: z.number().int().min(0).max(100),
+  brandMatch: z.number().int().min(0).max(100),
+  potential: z.number().int().min(0).max(100),
+});
+
+export const PostCopySchema = z.object({
+  hook: z.string().describe("first line that stops the scroll"),
+  headline: z.string().describe("short on-image headline, max 8 words"),
+  caption: z.string().describe("full Instagram caption including the hook as the first line, line breaks allowed, no hashtags"),
+  cta: z.string(),
+  hashtags: z.array(z.string()).describe("8-15 relevant hashtags without #"),
+  textOverlay: z.string(),
+  visualPrompt: z.string().describe("detailed English prompt for an image model: subject, composition, lighting, style, brand colors"),
+  altText: z.string(),
+  scores: Score,
+  rationale: z.string().describe("one sentence: why this should work for this audience"),
+});
+export type PostCopy = z.infer<typeof PostCopySchema>;
+
+export const ReelScriptSchema = z.object({
+  idea: z.string(),
+  hook: z.string(),
+  durationSec: z.number().int().min(6).max(90),
+  scenes: z.array(
+    z.object({
+      visual: z.string().describe("what we see"),
+      source: z.enum(["uploaded_video", "uploaded_image", "ai_video", "presenter"]),
+      voiceover: z.string(),
+      overlay: z.string().describe("on-screen text"),
+      durationSec: z.number(),
+    }),
+  ),
+  voiceoverScript: z.string(),
+  subtitles: z.array(z.string()),
+  musicSuggestion: z.string(),
+  cta: z.string(),
+  caption: z.string(),
+  hashtags: z.array(z.string()),
+  thumbnailPrompt: z.string(),
+  scores: Score,
+});
+export type ReelScript = z.infer<typeof ReelScriptSchema>;
+
+export const RevisionSchema = z.object({
+  hook: z.string(),
+  headline: z.string(),
+  caption: z.string(),
+  cta: z.string(),
+  hashtags: z.array(z.string()),
+  textOverlay: z.string(),
+  visualPrompt: z.string(),
+  regenerateVisual: z.boolean().describe("true only if the request asks to change the image/video"),
+  changeSummary: z.string().describe("short summary, in the content language, of what changed"),
+  replyToOwner: z.string().describe("one friendly sentence to the owner, in the content language, confirming the change"),
+  scores: Score,
+});
+export type Revision = z.infer<typeof RevisionSchema>;
+
+const GOAL_GUIDE: Record<ContentGoal, string> = {
+  PROMOTE_PRODUCT: "Showcase a specific product/service: benefit first, concrete details, desire, clear next step.",
+  EDUCATIONAL: "Teach one useful thing quickly; position the business as the expert; saveable.",
+  OFFER: "Present the current offer clearly with urgency — only offers that exist in the Brand Brain.",
+  BRAND_AWARENESS: "Introduce who we are and why we're different; memorable, shareable.",
+  EVENT: "Announce/promote an event or occasion with date, place and how to join.",
+  TESTIMONIAL: "Social proof: a customer story or result (no invented quotes — write it as a template the owner can adjust).",
+  BEHIND_THE_SCENES: "Humanise the brand: people, process, craft.",
+  ENGAGEMENT: "Spark comments/shares: question, poll-style, relatable moment.",
+  OTHER: "Follow the topic.",
+};
+
+// ───────────── Fixtures ─────────────
+
+function hashtagsFor(b: BrandBrain): string[] {
+  const base = b.profile?.preferredHashtags?.length ? b.profile.preferredHashtags : [];
+  const name = b.business.name.replace(/[^\p{L}\p{N}]/gu, "");
+  const city = (b.business.city ?? "").replace(/\s+/g, "");
+  const extra = pick(b.locale, {
+    he: ["עסקיםקטנים", "ממליצים", "איכות", "שירותאישי"],
+    en: ["smallbusiness", "shoplocal", "quality", "madewithlove"],
+    ar: ["مشاريع_صغيرة", "ننصح_به", "جودة", "خدمة_شخصية"],
+  });
+  return [...new Set([...base, name, city, ...extra].filter(Boolean))].slice(0, 10);
+}
+
+export function postCopyFixture(b: BrandBrain, item: Pick<ContentItem, "topic" | "goal" | "type">, seed: ContentVersion | null): PostCopy {
+  const rnd = seeded(`${b.business.id}:${item.topic}:${seed?.number ?? 0}`);
+  const topic = item.topic ?? pick(b.locale, { he: "מה שהופך אותנו לשונים", en: "What makes us different", ar: "ما يميزنا" });
+  const product = b.products[0]?.name ?? b.services[0]?.name ?? "";
+  const cta = seed?.cta || b.profile?.preferredCtas?.[0] || pick(b.locale, { he: "שלחו לנו הודעה עכשיו 📩", en: "Send us a DM now 📩", ar: "راسلونا الآن 📩" });
+  const hook = seed?.hook || pick(b.locale, { he: `${topic} — ככה עושים את זה נכון`, en: `${topic} — here's how to get it right`, ar: `${topic} — هكذا تفعلها بشكل صحيح` });
+  const caption = pick(b.locale, {
+    he: `${hook}\n\nב${b.business.name} אנחנו מאמינים שכל לקוח מגיע לו את הטוב ביותר${product ? ` — ולכן ${product} שלנו נעשה בדיוק ובאהבה` : ""}.\n\n✔️ יחס אישי\n✔️ איכות בלי פשרות\n✔️ ${b.business.city ? `ממש כאן ב${b.business.city}` : "קרוב אליכם"}\n\n${cta}`,
+    en: `${hook}\n\nAt ${b.business.name} we believe every customer deserves the best${product ? ` — that's why our ${product} is made with care and precision` : ""}.\n\n✔️ Personal attention\n✔️ No-compromise quality\n✔️ ${b.business.city ? `Right here in ${b.business.city}` : "Close to you"}\n\n${cta}`,
+    ar: `${hook}\n\nفي ${b.business.name} نؤمن أن كل زبون يستحق الأفضل${product ? ` — لذلك نصنع ${product} بعناية ودقة` : ""}.\n\n✔️ اهتمام شخصي\n✔️ جودة بلا تنازلات\n✔️ ${b.business.city ? `هنا في ${b.business.city}` : "قريب منك"}\n\n${cta}`,
+  });
+  const r = (min: number) => Math.round(min + rnd() * (95 - min));
+  return {
+    hook,
+    headline: topic.split(/[—:,.]/)[0]!.trim().split(" ").slice(0, 7).join(" "),
+    caption,
+    cta,
+    hashtags: hashtagsFor(b),
+    textOverlay: topic.split(/[—:]/)[0]!.trim(),
+    visualPrompt: `Bright, premium Instagram ${item.type === "STORY" ? "story" : "post"} photo for ${b.business.name}, a ${b.business.industry ?? "local"} business: ${topic}. ${product ? `Feature ${product}.` : ""} Natural light, clean composition, brand colors ${(b.profile?.brandColors ?? []).join(", ") || "purple and pink accents"}, ${b.profile?.visualStyle ?? "modern minimal"} style.`,
+    altText: `${b.business.name}: ${topic}`,
+    scores: { hook: r(70), visual: r(65), cta: r(72), brandMatch: r(80), potential: r(68) },
+    rationale: pick(b.locale, { he: "שילוב של ערך אמיתי, יחס אישי וקריאה ברורה לפעולה.", en: "Combines real value, a personal touch and a clear call to action.", ar: "يجمع بين قيمة حقيقية ولمسة شخصية ودعوة واضحة للتواصل." }),
+  };
+}
+
+export function reelFixture(b: BrandBrain, item: Pick<ContentItem, "topic" | "goal">, seed: ContentVersion | null, hasUploads: boolean): ReelScript {
+  const post = postCopyFixture(b, { ...item, type: "REEL" }, seed);
+  const src = hasUploads ? "uploaded_video" : "ai_video";
+  const s = (he: string, en: string, ar: string) => pick(b.locale, { he, en, ar });
+  const scenes = [
+    { visual: s("קלוז-אפ דינמי — פתיחה חזקה", "Dynamic close-up — strong opening", "لقطة قريبة ديناميكية — افتتاحية قوية"), source: src as "uploaded_video" | "ai_video", voiceover: post.hook, overlay: post.headline, durationSec: 3 },
+    { visual: s("התהליך / המוצר בפעולה", "The process / product in action", "العملية / المنتج أثناء العمل"), source: src as "uploaded_video" | "ai_video", voiceover: s("ככה זה נראה אצלנו, כל יום.", "This is what it looks like here, every day.", "هكذا يبدو الأمر عندنا كل يوم."), overlay: s("מאחורי הקלעים", "Behind the scenes", "خلف الكواليس"), durationSec: 5 },
+    { visual: s("לקוח מרוצה / תוצאה סופית", "Happy customer / final result", "زبون سعيد / النتيجة النهائية"), source: src as "uploaded_video" | "ai_video", voiceover: s("והתוצאה מדברת בעד עצמה.", "And the result speaks for itself.", "والنتيجة تتحدث عن نفسها."), overlay: "✨", durationSec: 4 },
+    { visual: s("לוגו + קריאה לפעולה", "Logo + call to action", "الشعار + دعوة للتواصل"), source: "uploaded_image" as const, voiceover: post.cta, overlay: post.cta, durationSec: 3 },
+  ];
+  return {
+    idea: s(`Reel קצר שמראה את ${item.topic ?? "העסק"} מקרוב`, `A short Reel showing ${item.topic ?? "the business"} up close`, `ريل قصير يُظهر ${item.topic ?? "المشروع"} عن قرب`),
+    hook: post.hook,
+    durationSec: scenes.reduce((a, x) => a + x.durationSec, 0),
+    scenes,
+    voiceoverScript: scenes.map((x) => x.voiceover).join(" "),
+    subtitles: scenes.map((x) => x.voiceover),
+    musicSuggestion: s("ביט אופטימי וקליל (Upbeat pop, 110 BPM)", "Light upbeat pop, ~110 BPM", "إيقاع خفيف ومتفائل (~110 BPM)"),
+    cta: post.cta,
+    caption: post.caption,
+    hashtags: [...post.hashtags, "reels"],
+    thumbnailPrompt: post.visualPrompt,
+    scores: post.scores,
+  };
+}
+
+// ───────────── Agents ─────────────
+
+function itemBrief(item: Pick<ContentItem, "type" | "goal" | "topic" | "pillar" | "scheduledAt">, seed: ContentVersion | null) {
+  return `Content type: ${item.type}. Goal: ${item.goal ?? "OTHER"} — ${GOAL_GUIDE[item.goal ?? "OTHER"]}
+Topic: ${item.topic ?? "choose the strongest topic for this business"}. Content pillar: ${item.pillar ?? "-"}.
+${item.scheduledAt ? `Publishing date: ${item.scheduledAt.toISOString().slice(0, 10)}.` : ""}
+${seed ? `Planner's notes — hook idea: "${seed.hook ?? ""}", caption idea: "${seed.caption ?? ""}", CTA: "${seed.cta ?? ""}", media idea: "${seed.visualPrompt ?? ""}".` : ""}`;
+}
+
+export async function writePostCopy(b: BrandBrain, item: ContentItem, seed: ContentVersion | null, agentRunId?: string, extraInstruction?: string): Promise<PostCopy> {
+  const { data } = await generateJson(
+    { businessId: b.business.id, agent: "COPYWRITER", operation: "content.post", agentRunId, credit: { op: "text.caption" } },
+    {
+      system: agentSystemPrompt("Copywriter", b),
+      prompt: `Write an Instagram ${item.type === "CAROUSEL" ? "carousel post (caption + slide headlines in textOverlay separated by ' | ')" : item.type === "STORY" ? "story (very short text, interactive feel)" : "feed post"}.
+${itemBrief(item, seed)}
+${extraInstruction ? `Owner instruction: ${extraInstruction}` : ""}
+Score the result honestly 0-100 (hook strength, visual potential, CTA clarity, brand match, engagement potential).`,
+      schema: PostCopySchema,
+      schemaName: "post_copy",
+    },
+    () => postCopyFixture(b, item, seed),
+  );
+  return data;
+}
+
+export async function writeReelScript(b: BrandBrain, item: ContentItem, seed: ContentVersion | null, uploads: { images: number; videos: number }, agentRunId?: string, extraInstruction?: string): Promise<ReelScript> {
+  const { data } = await generateJson(
+    { businessId: b.business.id, agent: "REEL_CREATOR", operation: "content.reelScript", agentRunId, credit: { op: "text.caption", units: 2 } },
+    {
+      system: agentSystemPrompt("Reel Creator", b, "- Reels: hook in the first 1.5 seconds, 15-35 seconds total, subtitles on every line, end with the CTA."),
+      prompt: `Write an Instagram Reel.
+${itemBrief(item, seed)}
+Available owner media: ${uploads.videos} videos, ${uploads.images} images. Prefer uploaded media ("uploaded_video"/"uploaded_image") when available; use "ai_video" only for scenes that need generated footage; use "presenter" only if the topic needs someone talking to camera.
+${extraInstruction ? `Owner instruction: ${extraInstruction}` : ""}`,
+      schema: ReelScriptSchema,
+      schemaName: "reel_script",
+    },
+    () => reelFixture(b, item, seed, uploads.videos > 0),
+  );
+  return data;
+}
+
+const QUICK_TWEAKS: Record<string, string> = {
+  shorter: "Make the caption noticeably shorter and punchier.",
+  longer: "Make the caption longer and richer with more useful detail.",
+  professional: "Make the tone more professional and authoritative.",
+  funny: "Make it funnier and more playful while staying on-brand.",
+  luxury: "Make it feel more premium and luxurious.",
+  regenerate: "Write a completely different take on the same topic.",
+  new_visual: "Keep the text; create a new visual concept (set regenerateVisual=true).",
+  change_style: "Change the visual style to something fresher (set regenerateVisual=true).",
+};
+
+export function quickTweakInstruction(key: string): string | null {
+  return QUICK_TWEAKS[key] ?? null;
+}
+
+export async function reviseContent(b: BrandBrain, item: ContentItem, current: ContentVersion, request: string, agentRunId?: string): Promise<Revision> {
+  const { data } = await generateJson(
+    { businessId: b.business.id, agent: "COPYWRITER", operation: "content.revise", agentRunId, credit: { op: "text.revision" } },
+    {
+      system: agentSystemPrompt("Copywriter", b, "- You are revising existing content after feedback from the business owner. Change only what was asked; keep everything else."),
+      prompt: `Current ${item.type} content:
+${JSON.stringify({ hook: current.hook, headline: current.headline, caption: current.caption, cta: current.cta, hashtags: current.hashtags, textOverlay: current.textOverlay, visualPrompt: current.visualPrompt, script: current.script })}
+
+Owner's request: "${request}"
+
+Apply the request. If it asks to change the picture/video/visual style set regenerateVisual=true and update visualPrompt.`,
+      schema: RevisionSchema,
+      schemaName: "revision",
+    },
+    () => {
+      const lower = request.toLowerCase();
+      const wantsVisual = /תמונ|ויזואל|צבע|image|photo|picture|visual|video|style|صورة|فيديو|لون/.test(lower);
+      const shorter = /קצר|short|قصير/.test(lower);
+      const caption = shorter ? (current.caption ?? "").split("\n").slice(0, 3).join("\n") : `${current.caption ?? ""}`;
+      return {
+        hook: /כותרת|משפט הראשון|headline|first line|hook|عنوان|الجملة الأولى/.test(lower)
+          ? pick(b.locale, { he: `חדש: ${current.hook ?? ""}`.trim(), en: `New: ${current.hook ?? ""}`.trim(), ar: `جديد: ${current.hook ?? ""}`.trim() })
+          : current.hook ?? "",
+        headline: current.headline ?? "",
+        caption,
+        cta: current.cta ?? "",
+        hashtags: current.hashtags,
+        textOverlay: current.textOverlay ?? "",
+        visualPrompt: wantsVisual ? `${current.visualPrompt ?? ""} — alternative composition, fresh angle` : current.visualPrompt ?? "",
+        regenerateVisual: wantsVisual,
+        changeSummary: pick(b.locale, { he: `עודכן לפי הבקשה: "${request}"`, en: `Updated per request: "${request}"`, ar: `تم التحديث حسب الطلب: "${request}"` }),
+        replyToOwner: pick(b.locale, { he: "עדכנתי! הנה הגרסה החדשה לאישורך 👇", en: "Done! Here's the new version for your approval 👇", ar: "تم! إليك النسخة الجديدة لموافقتك 👇" }),
+        scores: { hook: 82, visual: 78, cta: 80, brandMatch: 88, potential: 76 },
+      };
+    },
+  );
+  return data;
+}
+
+export function aspectFor(type: ContentType): "1:1" | "4:5" | "9:16" {
+  return type === "REEL" || type === "STORY" ? "9:16" : "4:5";
+}

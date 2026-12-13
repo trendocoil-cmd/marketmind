@@ -22,13 +22,14 @@ export interface JobPayloads {
   "calendar.generate": { businessId: string; strategyId: string; agentRunId: string };
   "onboarding.firstPlan": { businessId: string; agentRunId: string };
   "content.generatePost": { businessId: string; contentItemId: string; agentRunId?: string };
-  "content.revise": { businessId: string; contentItemId: string; approvalId: string; request: string };
+  "content.revise": { businessId: string; contentItemId: string; approvalId?: string; request: string; userId?: string; regenerateVisual?: boolean };
+  "content.generateMonth": { businessId: string; strategyId: string };
   "image.generate": { businessId: string; contentItemId: string; versionId: string };
   "report.monthly": { businessId: string; month: string };
   "assistant.reply": { businessId: string; threadId: string; userId: string };
   // video
   "reel.generate": { businessId: string; contentItemId: string; agentRunId?: string };
-  "reel.render": { businessId: string; contentItemId: string; versionId: string };
+  "reel.render": { businessId: string; contentItemId: string; versionId: string; providerKey: string; providerJobId: string; kind: "VIDEO" | "PRESENTER"; startedAt: number };
   // publishing
   "publish.content": { businessId: string; contentItemId: string; publicationId: string };
   // analytics
@@ -57,6 +58,7 @@ export const JOB_QUEUE: Record<JobName, QueueName> = {
   "onboarding.firstPlan": QUEUES.ai,
   "content.generatePost": QUEUES.ai,
   "content.revise": QUEUES.ai,
+  "content.generateMonth": QUEUES.ai,
   "image.generate": QUEUES.ai,
   "report.monthly": QUEUES.ai,
   "assistant.reply": QUEUES.ai,
@@ -78,7 +80,7 @@ export const JOB_QUEUE: Record<JobName, QueueName> = {
 /** Retry policy: exponential backoff. Publishing: 3 attempts, then user notification + admin alert. */
 export const RETRY: Partial<Record<JobName, { attempts: number; backoffMs: number }>> = {
   "publish.content": { attempts: 3, backoffMs: 60_000 },
-  "reel.render": { attempts: 3, backoffMs: 30_000 },
+  "reel.render": { attempts: 3, backoffMs: 30_000 }, // each run polls once and re-enqueues itself while the render is in progress
   "notify.deliver": { attempts: 5, backoffMs: 15_000 },
   "billing.renew": { attempts: 3, backoffMs: 6 * 3600_000 },
 };
@@ -90,5 +92,5 @@ export const CRON: Partial<Record<JobName, string>> = {
   "cron.refreshSocialTokens": "0 3 * * *",
   "cron.renewSubscriptions": "0 * * * *",
   "cron.collectAnalytics": "0 */6 * * *",
-  "cron.monthlyCycle": "0 6 25 * *", // 25th: next month strategy + calendar
+  "cron.monthlyCycle": "0 6 * * *", // daily: 25th → next month strategy + calendar; 1st → monthly reports
 };

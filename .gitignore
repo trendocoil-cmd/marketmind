@@ -9,3 +9,4 @@ dist
 packages/db/generated
 *.tsbuildinfo
 uploads
+.storage

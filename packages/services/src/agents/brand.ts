@@ -1,0 +1,127 @@
+import { AppError } from "@marketmind/core";
+import { prisma, type Business, type BusinessProfile, type Locale } from "@marketmind/db";
+
+/**
+ * Brand Brain: everything the AI knows about a business, compiled into one context block that is
+ * prepended (as a cached system prompt) to every agent call. This is what makes output consistent
+ * across months and agents.
+ */
+export interface BrandBrain {
+  business: Business;
+  profile: BusinessProfile | null;
+  locale: Locale;
+  products: { name: string; description?: string; price?: string }[];
+  services: { name: string; description?: string; price?: string }[];
+  offers: { title: string; details?: string; until?: string }[];
+  insights: { scope: string; title: string; detail: string | null }[];
+  recentTopics: string[];
+  logoMediaId: string | null;
+}
+
+type Named = { name?: string; title?: string; description?: string; details?: string; price?: string | number; until?: string };
+
+function list<T>(v: unknown): T[] {
+  return Array.isArray(v) ? (v as T[]) : [];
+}
+
+export async function loadBrandBrain(businessId: string): Promise<BrandBrain> {
+  const business = await prisma.business.findUnique({ where: { id: businessId }, include: { profile: true } });
+  if (!business) throw new AppError("NOT_FOUND", "Business not found");
+  const [insights, recent] = await Promise.all([
+    prisma.performanceInsight.findMany({ where: { businessId, isActive: true, isDismissed: false }, orderBy: { confidence: "desc" }, take: 8 }),
+    prisma.contentItem.findMany({ where: { businessId, topic: { not: null } }, orderBy: { createdAt: "desc" }, take: 20, select: { topic: true } }),
+  ]);
+  const p = business.profile;
+  return {
+    business,
+    profile: p,
+    locale: p?.contentLanguage ?? business.languages[0] ?? "he",
+    products: list<Named>(p?.products).map((x) => ({ name: x.name ?? "", description: x.description, price: x.price?.toString() })).filter((x) => x.name),
+    services: list<Named>(p?.services).map((x) => ({ name: x.name ?? "", description: x.description, price: x.price?.toString() })).filter((x) => x.name),
+    offers: list<Named>(p?.currentOffers).map((x) => ({ title: x.title ?? x.name ?? "", details: x.details ?? x.description, until: x.until })).filter((x) => x.title),
+    insights: insights.map((i) => ({ scope: i.scope, title: i.title, detail: i.detail })),
+    recentTopics: recent.map((r) => r.topic!).filter(Boolean),
+    logoMediaId: business.logoMediaId,
+  };
+}
+
+const LANGUAGE_NAME: Record<Locale, string> = { he: "Hebrew", en: "English", ar: "Arabic" };
+
+const line = (label: string, value: unknown) => {
+  if (value === null || value === undefined) return "";
+  if (Array.isArray(value)) return value.length ? `- ${label}: ${value.join(", ")}\n` : "";
+  const s = String(value).trim();
+  return s ? `- ${label}: ${s}\n` : "";
+};
+
+/** Stable (cache-friendly) brand context. Volatile data (dates, request) goes in the user message, not here. */
+export function brandContext(b: BrandBrain): string {
+  const p = b.profile;
+  const biz = b.business;
+  const audience = p
+    ? [
+        p.audienceDescription,
+        p.audienceAgeMin || p.audienceAgeMax ? `ages ${p.audienceAgeMin ?? "?"}-${p.audienceAgeMax ?? "?"}` : "",
+        p.audienceGender && p.audienceGender !== "all" ? `mostly ${p.audienceGender}` : "",
+        p.audienceType,
+        p.audienceRegions.length ? `regions: ${p.audienceRegions.join(", ")}` : "",
+        p.audienceInterests.length ? `interests: ${p.audienceInterests.join(", ")}` : "",
+        p.customerTypes.length ? `customer types: ${p.customerTypes.join(", ")}` : "",
+      ].filter(Boolean).join("; ")
+    : "";
+  return [
+    `# BRAND BRAIN — ${biz.name}`,
+    line("Industry / category", [biz.industry, biz.category].filter(Boolean).join(" / ")),
+    line("Description", biz.description),
+    line("Location", [biz.city, biz.country].filter(Boolean).join(", ")),
+    line("Service area", biz.serviceArea),
+    line("Website", biz.website),
+    line("Target audience", audience),
+    line("Marketing goals", p?.marketingGoals),
+    line("Brand style", [...(p?.brandStyles ?? []), p?.customStyle].filter(Boolean)),
+    line("Tone of voice", p?.toneOfVoice),
+    line("Brand colors", p?.brandColors),
+    line("Preferred visual style", p?.visualStyle),
+    line("Products", b.products.map((x) => `${x.name}${x.price ? ` (${x.price})` : ""}${x.description ? ` — ${x.description}` : ""}`)),
+    line("Services", b.services.map((x) => `${x.name}${x.price ? ` (${x.price})` : ""}${x.description ? ` — ${x.description}` : ""}`)),
+    line("Current offers", b.offers.map((o) => `${o.title}${o.details ? ` — ${o.details}` : ""}${o.until ? ` (until ${o.until})` : ""}`)),
+    line("Unique selling points", p?.uniqueSellingPoints),
+    line("Important messages", p?.importantMessages),
+    line("NEVER say / avoid", p?.doNotSay),
+    line("Preferred CTAs", p?.preferredCtas),
+    line("Preferred hashtags", p?.preferredHashtags),
+    line("Research summary", p?.aiSummary),
+    b.insights.length ? `- Learned from past performance:\n${b.insights.map((i) => `  • [${i.scope}] ${i.title}${i.detail ? ` — ${i.detail}` : ""}`).join("\n")}\n` : "",
+    line("Content language", LANGUAGE_NAME[b.locale]),
+  ].join("");
+}
+
+export function agentSystemPrompt(role: string, b: BrandBrain, extra = ""): string {
+  return `You are the ${role} on an AI marketing team that runs Instagram marketing for a small business.
+Work like a senior specialist at a top agency: specific, practical, on-brand, never generic.
+
+Rules:
+- Write all customer-facing text in ${LANGUAGE_NAME[b.locale]} (natural, native phrasing — not translated-sounding). Hashtags may mix languages.
+- Respect the brand's tone, style and the "NEVER say" list strictly.
+- Never invent prices, discounts, guarantees or claims that are not in the Brand Brain.
+- Never promise specific results (views, sales). Scores are recommendations only.
+- Learn from competitors and trends but never copy their content.
+- Prefer concrete details from the Brand Brain (products, location, USPs) over filler.
+${extra}
+${brandContext(b)}`;
+}
+
+export function pick<T>(locale: Locale, v: { he: T; en: T; ar: T }): T {
+  return v[locale];
+}
+
+/** Deterministic pseudo-random for fixtures (stable per business + seed). */
+export function seeded(seed: string) {
+  let h = 2166136261;
+  for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return ((h ^= h >>> 16) >>> 0) / 4294967296;
+  };
+}
