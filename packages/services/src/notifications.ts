@@ -82,7 +82,7 @@ export const TEMPLATES: Record<NotificationType, { title: T; body: T; cta: T }> 
   },
 };
 
-const EMAIL_BY_DEFAULT = new Set<NotificationType>([
+export const EMAIL_BY_DEFAULT = new Set<NotificationType>([
   "CONTENT_READY", "APPROVAL_REQUIRED", "PUBLISH_FAILED", "SUBSCRIPTION_EXPIRING", "PAYMENT_FAILED", "SOCIAL_DISCONNECTED", "MONTHLY_REPORT_READY", "TEAM_INVITE", "CREDITS_LOW",
 ]);
 

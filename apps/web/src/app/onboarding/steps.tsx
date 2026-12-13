@@ -19,7 +19,19 @@ import { choosePlan, launchTeam, nextStep, removeAsset, saveAudienceStep, saveBr
 
 type T = Messages<"onboarding">;
 
-function StepShell({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
+/** When embedded (Settings), forms save in place: no wizard chrome, a plain Save button and a success note. */
+export type Embedded = { save: string; saved: string };
+
+function StepShell({ title, subtitle, children, embedded }: { title: string; subtitle: string; children: React.ReactNode; embedded?: Embedded }) {
+  if (embedded) {
+    return (
+      <section className="rounded-3xl border border-border bg-surface p-6 shadow-soft">
+        <h2 className="text-lg font-semibold">{title}</h2>
+        <p className="mt-1 text-sm text-muted">{subtitle}</p>
+        <div className="mt-6">{children}</div>
+      </section>
+    );
+  }
   return (
     <div className="animate-fade-up">
       <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{title}</h1>
@@ -29,7 +41,15 @@ function StepShell({ title, subtitle, children }: { title: string; subtitle: str
   );
 }
 
-function Footer({ t, step, submitLabel, skip }: { t: T; step: number; submitLabel?: string; skip?: () => void }) {
+function Footer({ t, step, submitLabel, skip, embedded }: { t: T; step: number; submitLabel?: string; skip?: () => void; embedded?: Embedded }) {
+  if (embedded) {
+    return (
+      <div className="flex justify-end border-t border-border pt-5">
+        <input type="hidden" name="_embedded" value="1" />
+        <SubmitButton>{embedded.save}</SubmitButton>
+      </div>
+    );
+  }
   return (
     <div className="mt-8 flex flex-col-reverse items-stretch gap-3 border-t border-border pt-6 sm:flex-row sm:items-center sm:justify-between">
       {step > 1 ? <Link href={`/onboarding?step=${step - 1}`} className={buttonVariants({ variant: "ghost" })}>{t.back}</Link> : <span />}
@@ -55,13 +75,13 @@ export interface BusinessDefaults {
   name?: string; category?: string; description?: string; city?: string; address?: string; serviceArea?: string; phone?: string; whatsapp?: string; website?: string; languages?: string[]; products?: string; usp?: string;
 }
 
-export function BusinessStep({ t, d }: { t: T; d: BusinessDefaults }) {
+export function BusinessStep({ t, d, embedded }: { t: T; embedded?: Embedded; d: BusinessDefaults }) {
   const [state, action] = useActionState(saveBusinessStep, null);
   const e = (n: string) => fieldError(state as FormState, n);
   return (
-    <StepShell title={t.business.title} subtitle={t.business.subtitle}>
+    <StepShell title={t.business.title} subtitle={t.business.subtitle} embedded={embedded}>
       <form action={action} className="flex flex-col gap-5" noValidate>
-        <FormAlert state={state as FormState} />
+        <FormAlert state={state as FormState} success={embedded?.saved} />
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label={t.business.name} name="name" required defaultValue={d.name} error={e("name")} />
           <Field label={t.business.category} name="category" error={e("category")}>
@@ -88,7 +108,7 @@ export function BusinessStep({ t, d }: { t: T; d: BusinessDefaults }) {
           <Label>{t.business.languages}</Label>
           <ChipGroup name="languages" options={(["he", "ar", "en"] as Locale[]).map((l) => ({ value: l, label: LOCALE_LABELS[l] }))} defaultValue={d.languages?.length ? d.languages : ["he"]} />
         </div>
-        <Footer t={t} step={1} />
+        <Footer t={t} step={1} embedded={embedded} />
       </form>
     </StepShell>
   );
@@ -96,12 +116,12 @@ export function BusinessStep({ t, d }: { t: T; d: BusinessDefaults }) {
 
 export interface AudienceDefaults { audienceDescription?: string; ageMin?: number | null; ageMax?: number | null; gender?: string | null; audienceType?: string; regions?: string; interests?: string; pains?: string }
 
-export function AudienceStep({ t, d }: { t: T; d: AudienceDefaults }) {
+export function AudienceStep({ t, d, embedded }: { t: T; embedded?: Embedded; d: AudienceDefaults }) {
   const [state, action] = useActionState(saveAudienceStep, null);
   return (
-    <StepShell title={t.audience.title} subtitle={t.audience.subtitle}>
+    <StepShell title={t.audience.title} subtitle={t.audience.subtitle} embedded={embedded}>
       <form action={action} className="flex flex-col gap-5" noValidate>
-        <FormAlert state={state as FormState} />
+        <FormAlert state={state as FormState} success={embedded?.saved} />
         <TextArea label={t.audience.description} name="audienceDescription" defaultValue={d.audienceDescription} placeholder={t.audience.descriptionPlaceholder} />
         <div className="grid gap-5 sm:grid-cols-2">
           <div className="grid grid-cols-2 gap-3">
@@ -122,32 +142,32 @@ export function AudienceStep({ t, d }: { t: T; d: AudienceDefaults }) {
           <Field label={t.audience.interests} name="interests" hint={t.audience.interestsHint} defaultValue={d.interests} />
         </div>
         <TextArea label={t.audience.pains} name="pains" hint={t.audience.painsHint} defaultValue={d.pains} />
-        <Footer t={t} step={2} />
+        <Footer t={t} step={2} embedded={embedded} />
       </form>
     </StepShell>
   );
 }
 
-export function GoalsStep({ t, d }: { t: T; d: { goals: string[]; offers?: string } }) {
+export function GoalsStep({ t, d, embedded }: { t: T; embedded?: Embedded; d: { goals: string[]; offers?: string } }) {
   const [state, action] = useActionState(saveGoalsStep, null);
   return (
-    <StepShell title={t.goals.title} subtitle={t.goals.subtitle}>
+    <StepShell title={t.goals.title} subtitle={t.goals.subtitle} embedded={embedded}>
       <form action={action} className="flex flex-col gap-6" noValidate>
-        <FormAlert state={state as FormState} />
+        <FormAlert state={state as FormState} success={embedded?.saved} />
         <ChipGroup name="goals" max={3} options={Object.entries(t.goals.options).map(([value, label]) => ({ value, label }))} defaultValue={d.goals} className="gap-2.5" />
         <TextArea label={t.goals.offers} name="offers" hint={t.goals.offersHint} defaultValue={d.offers} />
-        <Footer t={t} step={3} />
+        <Footer t={t} step={3} embedded={embedded} />
       </form>
     </StepShell>
   );
 }
 
-export function BrandStep({ t, d }: { t: T; d: { styles: string[]; customStyle?: string; tone?: string; colors: string[]; doNotSay?: string; ctas?: string; hashtags?: string } }) {
+export function BrandStep({ t, d, embedded }: { t: T; embedded?: Embedded; d: { styles: string[]; customStyle?: string; tone?: string; colors: string[]; doNotSay?: string; ctas?: string; hashtags?: string } }) {
   const [state, action] = useActionState(saveBrandStep, null);
   return (
-    <StepShell title={t.brand.title} subtitle={t.brand.subtitle}>
+    <StepShell title={t.brand.title} subtitle={t.brand.subtitle} embedded={embedded}>
       <form action={action} className="flex flex-col gap-6" noValidate>
-        <FormAlert state={state as FormState} />
+        <FormAlert state={state as FormState} success={embedded?.saved} />
         <div className="flex flex-col gap-2">
           <Label>{t.brand.styles}</Label>
           <ChipGroup name="styles" max={3} options={Object.entries(t.brand.styleOptions).map(([value, label]) => ({ value, label }))} defaultValue={d.styles} />
@@ -165,7 +185,7 @@ export function BrandStep({ t, d }: { t: T; d: { styles: string[]; customStyle?:
           <TextArea label={t.brand.doNotSay} name="doNotSay" hint={t.brand.doNotSayHint} defaultValue={d.doNotSay} />
         </div>
         <Field label={t.brand.hashtags} name="hashtags" hint={t.brand.hashtagsHint} dir="ltr" defaultValue={d.hashtags} />
-        <Footer t={t} step={4} />
+        <Footer t={t} step={4} embedded={embedded} />
       </form>
     </StepShell>
   );
@@ -173,12 +193,12 @@ export function BrandStep({ t, d }: { t: T; d: { styles: string[]; customStyle?:
 
 export type AssetItem = UploadedMedia & { type: string };
 
-export function AssetsStep({ t, assets }: { t: T; assets: AssetItem[] }) {
+export function AssetsStep({ t, assets, embedded }: { t: T; assets: AssetItem[]; embedded?: Embedded }) {
   const [items, setItems] = useState(assets);
   const [pending, start] = useTransition();
   const types = Object.entries(t.assets.types) as [string, string][];
   return (
-    <StepShell title={t.assets.title} subtitle={t.assets.subtitle}>
+    <StepShell title={t.assets.title} subtitle={t.assets.subtitle} embedded={embedded}>
       <div className="flex flex-col gap-6">
         {types.map(([type, label]) => {
           const mine = items.filter((i) => i.type === type);
@@ -205,9 +225,11 @@ export function AssetsStep({ t, assets }: { t: T; assets: AssetItem[] }) {
             </section>
           );
         })}
-        <form action={() => nextStep(5)}>
-          <Footer t={t} step={5} submitLabel={pending ? "…" : undefined} />
-        </form>
+        {!embedded && (
+          <form action={() => nextStep(5)}>
+            <Footer t={t} step={5} submitLabel={pending ? "…" : undefined} />
+          </form>
+        )}
       </div>
     </StepShell>
   );

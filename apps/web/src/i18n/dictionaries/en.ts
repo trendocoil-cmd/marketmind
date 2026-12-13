@@ -84,6 +84,7 @@ const en: Dictionary = {
     VALIDATION: "Some details look off. Please check and try again.",
     RATE_LIMITED: "Too many attempts. Please try again in a minute.",
     CONFLICT: "This action isn't possible right now.",
+    CONFIRM_MISMATCH: "The confirmation text doesn't match.",
     INVALID_STATUS: "This action isn't available at this stage of the content.",
     PLAN_LIMIT_REACHED: "You've reached your plan's monthly limit. You can upgrade anytime.",
     INSUFFICIENT_CREDITS: "You're out of credits. Buy extra credits or upgrade your plan.",

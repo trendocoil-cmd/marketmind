@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { prisma } from "@marketmind/db";
 import { getActiveSubscription } from "@marketmind/services/entitlements";
-import { withUrls } from "@marketmind/services/media";
 import { isMockSocial } from "@marketmind/services/social/connections";
 import { fmt } from "@/i18n/messages/define";
 import { getLocale, getMessages } from "@/i18n/server";
@@ -10,7 +9,7 @@ import { cn } from "@/lib/cn";
 import { loc } from "@/lib/format";
 import { pricingPlans, trialDays } from "@/lib/public-data";
 import { getMembership } from "@/lib/session";
-import { productsToText } from "@/lib/text";
+import { assetItems, audienceDefaults, brandDefaults, businessDefaults, goalsDefaults } from "@/lib/brand-forms";
 import { AssetsStep, AudienceStep, BrandStep, BusinessStep, GoalsStep, PlanStep, SocialStep } from "./steps";
 
 export const metadata: Metadata = { title: "Onboarding" };
@@ -35,37 +34,19 @@ export default async function OnboardingPage({ searchParams }: PageProps<"/onboa
   let content: React.ReactNode;
   switch (step) {
     case 1:
-      content = (
-        <BusinessStep t={t} d={{
-          name: business?.name, category: business?.category ?? undefined, description: business?.description ?? undefined, city: business?.city ?? undefined,
-          address: business?.address ?? undefined, serviceArea: business?.serviceArea ?? undefined, phone: business?.phone ?? undefined, whatsapp: business?.whatsapp ?? undefined,
-          website: business?.website ?? undefined, languages: business?.languages, products: productsToText(profile?.products), usp: profile?.uniqueSellingPoints.join("\n"),
-        }} />
-      );
+      content = <BusinessStep t={t} d={businessDefaults(business, profile)} />;
       break;
     case 2:
-      content = (
-        <AudienceStep t={t} d={{
-          audienceDescription: profile?.audienceDescription?.split("\nNeeds / pains:")[0] ?? undefined, ageMin: profile?.audienceAgeMin, ageMax: profile?.audienceAgeMax, gender: profile?.audienceGender,
-          audienceType: profile?.audienceType, regions: profile?.audienceRegions.join(", "), interests: profile?.audienceInterests.join(", "), pains: profile?.customerTypes.join("\n"),
-        }} />
-      );
+      content = <AudienceStep t={t} d={audienceDefaults(profile)} />;
       break;
     case 3:
-      content = <GoalsStep t={t} d={{ goals: profile?.marketingGoals ?? [], offers: Array.isArray(profile?.currentOffers) ? (profile.currentOffers as { title?: string }[]).map((o) => o.title).filter(Boolean).join("\n") : "" }} />;
+      content = <GoalsStep t={t} d={goalsDefaults(profile)} />;
       break;
     case 4:
-      content = (
-        <BrandStep t={t} d={{
-          styles: profile?.brandStyles ?? [], customStyle: profile?.customStyle ?? undefined, tone: profile?.toneOfVoice ?? undefined, colors: profile?.brandColors ?? [],
-          doNotSay: profile?.doNotSay.join("\n"), ctas: profile?.preferredCtas.join("\n"), hashtags: profile?.preferredHashtags.map((h) => `#${h}`).join(" "),
-        }} />
-      );
+      content = <BrandStep t={t} d={brandDefaults(profile)} />;
       break;
     case 5: {
-      const assets = await prisma.brandAsset.findMany({ where: { businessId: business!.id }, include: { media: true }, orderBy: { createdAt: "asc" } });
-      const media = await withUrls(assets.map((a) => a.media));
-      content = <AssetsStep t={t} assets={assets.map((a, i) => ({ id: a.media.id, kind: a.media.kind, fileName: a.media.fileName, url: media[i]!.url, thumbUrl: media[i]!.thumbUrl, assetId: a.id, type: a.type }))} />;
+      content = <AssetsStep t={t} assets={await assetItems(business!.id)} />;
       break;
     }
     case 6: {

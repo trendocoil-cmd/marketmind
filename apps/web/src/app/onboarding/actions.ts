@@ -5,6 +5,8 @@ import { prisma, type Locale, type Prisma } from "@marketmind/db";
 import { startCheckout, startTrial } from "@marketmind/services/billing";
 import { completeOnboarding, createBusiness, removeBrandAsset, setOnboardingStep, updateBusinessInfo, updateProfile } from "@marketmind/services/business";
 import { getActiveSubscription } from "@marketmind/services/entitlements";
+import { can } from "@marketmind/services/permissions";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { action, formAction } from "@/lib/action";
@@ -15,7 +17,8 @@ import { lines, list, parseProducts } from "@/lib/text";
 async function onboardingCtx() {
   const m = await getMembership();
   if (!m) throw new AppError("UNAUTHENTICATED");
-  if (m.business && m.role !== "OWNER" && m.role !== "ADMIN") throw new AppError("FORBIDDEN");
+  // Owners/admins run onboarding; the same forms are reused in Settings by anyone allowed to edit the brand.
+  if (m.business && (!m.role || !can(m.role, "brand.edit"))) throw new AppError("FORBIDDEN");
   return m;
 }
 
@@ -26,10 +29,18 @@ async function advance(businessId: string, from: number) {
 }
 
 const opt = (max = 500) => z.string().trim().max(max).optional();
+/** Set by the Settings page: save in place instead of advancing the onboarding wizard. */
+const embedded = z.literal("1").optional();
+
+function savedInSettings(d: { _embedded?: "1" }) {
+  if (!d._embedded) return false;
+  revalidatePath("/app", "layout");
+  return true;
+}
 const LOCALES = ["he", "en", "ar"] as const;
 
 export const saveBusinessStep = formAction(
-  z.object({
+  z.object({ _embedded: embedded,
     name: z.string().trim().min(2).max(120),
     category: opt(60),
     description: opt(2000),
@@ -59,12 +70,13 @@ export const saveBusinessStep = formAction(
       uniqueSellingPoints: lines(d.usp),
       contentLanguage: info.languages[0],
     });
+    if (savedInSettings(d)) return;
     await advance(businessId, 1);
   },
 );
 
 export const saveAudienceStep = formAction(
-  z.object({
+  z.object({ _embedded: embedded,
     audienceDescription: opt(2000),
     ageMin: z.coerce.number().int().min(0).max(100).optional(),
     ageMax: z.coerce.number().int().min(0).max(120).optional(),
@@ -87,12 +99,13 @@ export const saveAudienceStep = formAction(
       audienceInterests: list(d.interests),
       customerTypes: lines(d.pains),
     });
+    if (savedInSettings(d)) return;
     await advance(m.business.id, 2);
   },
 );
 
 export const saveGoalsStep = formAction(
-  z.object({ goals: z.array(z.string().max(40)).max(8).optional(), offers: opt(2000) }),
+  z.object({ _embedded: embedded, goals: z.array(z.string().max(40)).max(8).optional(), offers: opt(2000) }),
   async (d) => {
     const m = await onboardingCtx();
     if (!m.business) redirect("/onboarding?step=1");
@@ -100,12 +113,13 @@ export const saveGoalsStep = formAction(
       marketingGoals: (d.goals ?? []).slice(0, 3),
       currentOffers: lines(d.offers).map((title) => ({ title })) as Prisma.InputJsonValue,
     });
+    if (savedInSettings(d)) return;
     await advance(m.business.id, 3);
   },
 );
 
 export const saveBrandStep = formAction(
-  z.object({
+  z.object({ _embedded: embedded,
     styles: z.array(z.string().max(30)).max(8).optional(),
     customStyle: opt(200),
     tone: opt(40),
@@ -126,6 +140,7 @@ export const saveBrandStep = formAction(
       preferredCtas: lines(d.ctas),
       preferredHashtags: (d.hashtags ?? "").split(/[\s,]+/).map((h) => h.replace(/^#/, "").trim()).filter(Boolean).slice(0, 30),
     });
+    if (savedInSettings(d)) return;
     await advance(m.business.id, 4);
   },
 );
