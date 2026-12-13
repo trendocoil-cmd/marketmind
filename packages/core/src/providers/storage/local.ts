@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { createHmac } from "node:crypto";
@@ -7,11 +8,23 @@ import type { StorageProvider } from "./types";
  * Local-disk storage for development. Files live in ./.storage and are served through
  * /api/media/local/[...key] which verifies the HMAC signature + expiry (same semantics as S3 signed URLs).
  */
-const ROOT = resolve(process.env.LOCAL_STORAGE_DIR ?? join(process.cwd(), ".storage"));
+/** Monorepo root (dir holding package-lock.json) so web and worker share one store. */
+function repoRoot() {
+  let dir = process.cwd();
+  for (let i = 0; i < 6; i++) {
+    if (existsSync(join(dir, "package-lock.json"))) return dir;
+    const up = dirname(dir);
+    if (up === dir) break;
+    dir = up;
+  }
+  return process.cwd();
+}
+
+const ROOT = resolve(process.env.LOCAL_STORAGE_DIR ?? join(repoRoot(), ".storage"));
 
 function pathFor(key: string) {
   const p = resolve(ROOT, key);
-  if (!p.startsWith(ROOT)) throw new Error("Path traversal blocked");
+  if (p !== ROOT && !p.startsWith(ROOT + "/")) throw new Error("Path traversal blocked");
   return p;
 }
 
