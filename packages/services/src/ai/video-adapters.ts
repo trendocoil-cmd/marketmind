@@ -29,7 +29,7 @@ const HF_BASE = "https://api.higgsfield.ai";
 type HfFamily = "kling" | "seedance" | "minimax" | "other";
 
 /** USD per generated second (Higgsfield list prices, approximate) → micro-USD. */
-const HF_PRICE_PER_SEC: Record<HfFamily, number> = { seedance: 0.074, kling: 0.112, minimax: 0.13, other: 0.1 };
+const HF_PRICE_PER_SEC: Record<HfFamily, number> = { seedance: 0.118, kling: 0.126, minimax: 0.13, other: 0.12 }; // open.higgsfield.ai list prices, Dec 2026 — the run measures real spend via the dashboard;
 const HF_RANGE: Record<HfFamily, { min: number; max: number }> = {
   kling: { min: 3, max: 15 },
   seedance: { min: 4, max: 30 },
@@ -81,11 +81,13 @@ export function higgsfieldVideo(cfg: ProviderRuntimeConfig): VideoProvider {
       const { min, max } = HF_RANGE[fam];
       const duration = clamp(req.durationSec, min, max);
       const prompt = req.prompt.slice(0, 2400);
+      // Image-to-video framing follows the start frame; text-to-video defaults to 16:9, so ask for the Reel's ratio explicitly.
+      const frame = image ? { image_url: image } : { aspect_ratio: req.aspectRatio };
       const body: Record<string, unknown> =
         fam === "kling"
-          ? { prompt, duration, sound: "off", ...(image ? { image_url: image } : {}) }
+          ? { prompt, duration, sound: "off", ...frame }
           : fam === "seedance"
-            ? { prompt, duration, resolution: "720p", generate_audio: false, ...(image ? { image_url: image } : {}) }
+            ? { prompt, duration, resolution: "720p", generate_audio: false, ...frame }
             : fam === "minimax"
               ? { prompt, duration, aspect_ratio: req.aspectRatio, ...(image ? { image_url: image } : {}) }
               : { prompt, duration, ...(image ? { image_url: image } : {}) };
