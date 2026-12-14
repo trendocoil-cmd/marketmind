@@ -15,6 +15,7 @@ export default defineMessages({
       moveTo: "העברה לתאריך",
       dragHint: "גררו פריט ליום אחר כדי לשנות את התזמון",
       addHere: "הוספת תוכן",
+      preparesOn: "רעיון מתוכנן · ה-AI יכין אותו ב-{date}",
       more: "+{count} נוספים",
     },
     create: {
@@ -152,6 +153,7 @@ export default defineMessages({
       moveTo: "Move to date",
       dragHint: "Drag an item to another day to reschedule",
       addHere: "Add content",
+      preparesOn: "Planned idea · AI prepares it on {date}",
       more: "+{count} more",
     },
     create: {
@@ -289,6 +291,7 @@ export default defineMessages({
       moveTo: "نقل إلى تاريخ",
       dragHint: "اسحب عنصرًا إلى يوم آخر لتغيير موعده",
       addHere: "إضافة محتوى",
+      preparesOn: "فكرة مخططة · سيجهّزها الذكاء الاصطناعي في {date}",
       more: "+{count} أخرى",
     },
     create: {

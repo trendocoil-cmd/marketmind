@@ -1,3 +1,5 @@
+import { LEAD_HOURS } from "@marketmind/services/content/just-in-time";
+import { intlLocale } from "@/lib/format";
 import { prisma } from "@marketmind/db";
 import { occasionsBetween } from "@marketmind/services/occasions";
 import { zonedDate } from "@marketmind/services/time";
@@ -43,7 +45,10 @@ export default async function CalendarPage({ searchParams }: PageProps<"/app/cal
 
   const calItems: CalItem[] = items.map((i) => {
     const when = new Date(i.publishedAt ?? i.scheduledAt!);
-    return { id: i.id, type: i.type, status: i.status, title: i.title || i.caption || dict.contentType[i.type], day: ymdOf(when, tz), time: hmOf(when, tz), thumb: i.thumb, isVideo: i.isVideo };
+    // Planned ideas are produced just-in-time: show the owner when the AI will prepare each one.
+    const prep = i.status === "IDEA" && i.scheduledAt ? new Date(new Date(i.scheduledAt).getTime() - LEAD_HOURS[i.type] * 3600_000) : null;
+    const preparesOn = prep ? new Intl.DateTimeFormat(intlLocale(locale), { weekday: "short", day: "numeric", month: "numeric", timeZone: tz }).format(prep < new Date() ? new Date() : prep) : undefined;
+    return { id: i.id, type: i.type, status: i.status, title: i.title || i.caption || dict.contentType[i.type], day: ymdOf(when, tz), time: hmOf(when, tz), thumb: i.thumb, isVideo: i.isVideo, preparesOn };
   });
   const calEvents: CalEvent[] = [
     ...occasions.map((o) => ({ id: `o-${o.key}-${o.date}`, day: o.date, title: o.name[locale], kind: "holiday" as const })),

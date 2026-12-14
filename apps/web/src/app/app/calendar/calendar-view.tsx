@@ -13,7 +13,7 @@ import { addDays, addMonths, daysBetween, startOfMonth } from "@/lib/dates";
 import { intlLocale } from "@/lib/format";
 import { rescheduleAction } from "../content-actions";
 
-export interface CalItem { id: string; type: "POST" | "CAROUSEL" | "REEL" | "STORY"; status: string; title: string; day: string; time: string; thumb: string | null; isVideo: boolean }
+export interface CalItem { id: string; type: "POST" | "CAROUSEL" | "REEL" | "STORY"; status: string; title: string; day: string; time: string; thumb: string | null; isVideo: boolean; preparesOn?: string }
 export interface CalEvent { id: string; day: string; title: string; kind: "holiday" | "campaign" | "custom" }
 
 const STATUS_DOT: Record<string, string> = {
@@ -67,7 +67,7 @@ export function CalendarView({ view, anchor, today, from, to, items, events, loc
         href={`/app/content/${i.id}`}
         draggable={canEdit && !LOCKED.includes(i.status)}
         onDragStart={(e) => e.dataTransfer.setData("text/plain", i.id)}
-        title={`${i.time} · ${statusLabels[i.status]} · ${i.title}`}
+        title={`${i.time} · ${i.preparesOn ? fmt(t.preparesOn, { date: i.preparesOn }) : statusLabels[i.status]} · ${i.title}`}
         className={cn("group flex items-center gap-1.5 rounded-lg border border-border bg-surface px-1.5 py-1 text-[11px] leading-tight shadow-xs transition hover:border-brand/50", !LOCKED.includes(i.status) && canEdit && "cursor-grab active:cursor-grabbing")}
       >
         <span className={cn("size-1.5 shrink-0 rounded-full", STATUS_DOT[i.status] ?? "bg-slate-300")} />
@@ -181,7 +181,7 @@ export function CalendarView({ view, anchor, today, from, to, items, events, loc
                       )}
                       <div className="min-w-0 flex-1">
                         <p className="truncate font-medium">{i.title}</p>
-                        <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted"><span className={cn("size-2 rounded-full", STATUS_DOT[i.status])} />{statusLabels[i.status]}</p>
+                        <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted"><span className={cn("size-2 rounded-full", STATUS_DOT[i.status])} />{i.preparesOn ? fmt(t.preparesOn, { date: i.preparesOn }) : statusLabels[i.status]}</p>
                       </div>
                     </Link>
                   </li>

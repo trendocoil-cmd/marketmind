@@ -36,6 +36,7 @@ export interface JobPayloads {
   "content.generatePost": { businessId: string; contentItemId: string; agentRunId?: string };
   "content.revise": { businessId: string; contentItemId: string; approvalId?: string; request: string; userId?: string; regenerateVisual?: boolean };
   "content.generateMonth": { businessId: string; strategyId: string };
+  "content.produce": { businessId: string; contentItemId: string };
   "image.generate": { businessId: string; contentItemId: string; versionId: string };
   "report.monthly": { businessId: string; month: string };
   "assistant.reply": { businessId: string; threadId: string; userId: string };
@@ -61,6 +62,7 @@ export interface JobPayloads {
   "cron.renewSubscriptions": Record<string, never>;
   "cron.collectAnalytics": Record<string, never>;
   "cron.monthlyCycle": Record<string, never>;
+  "cron.produceDue": Record<string, never>;
 }
 
 export type JobName = keyof JobPayloads;
@@ -75,6 +77,7 @@ export const JOB_QUEUE: Record<JobName, QueueName> = {
   "content.generatePost": QUEUES.ai,
   "content.revise": QUEUES.ai,
   "content.generateMonth": QUEUES.ai,
+  "content.produce": QUEUES.ai,
   "image.generate": QUEUES.ai,
   "report.monthly": QUEUES.ai,
   "assistant.reply": QUEUES.ai,
@@ -92,6 +95,7 @@ export const JOB_QUEUE: Record<JobName, QueueName> = {
   "cron.renewSubscriptions": QUEUES.maintenance,
   "cron.collectAnalytics": QUEUES.maintenance,
   "cron.monthlyCycle": QUEUES.maintenance,
+  "cron.produceDue": QUEUES.maintenance,
 };
 
 /** Retry policy: exponential backoff. Publishing: 3 attempts, then user notification + admin alert. */
@@ -112,4 +116,5 @@ export const CRON: Partial<Record<JobName, string>> = {
   "cron.renewSubscriptions": "0 * * * *",
   "cron.collectAnalytics": "0 */6 * * *",
   "cron.monthlyCycle": "0 6 * * *", // daily: 25th → next month strategy + calendar; 1st → monthly reports
+  "cron.produceDue": "5 * * * *", // hourly: produce planned ideas that entered their lead window (just-in-time)
 };

@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { prisma } from "@marketmind/db";
+
+// Free mock providers only, even when real vendor keys sit in .env.
+for (const k of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "HIGGSFIELD_API_KEY", "GEMINI_API_KEY", "HEYGEN_API_KEY", "ELEVENLABS_API_KEY"]) delete process.env[k];
+const { signUp } = await import("./auth");
+const { createBusiness, updateProfile } = await import("./business");
+const { startTrial } = await import("./billing");
+const { queueDueProduction } = await import("./content/just-in-time");
+
+test("calendar ideas are produced just-in-time, not in bulk", { timeout: 90_000 }, async () => {
+  const user = await signUp({ email: `jit+${Date.now()}@example.com`, password: "Secret123", name: "Jit Test", locale: "he" });
+  const biz = await createBusiness(user.id, { name: "Jit Bakery", industry: "Bakery", city: "Haifa", languages: ["he"], description: "Family bakery baking sourdough bread every morning in Haifa." });
+  await updateProfile(biz.id, { products: [{ name: "Sourdough", price: "25₪" }] });
+  await startTrial(biz.id, "growth", user.id);
+  const h = (n: number) => new Date(Date.now() + n * 3600_000);
+  const mk = (type: "POST" | "STORY", at: Date, topic: string) =>
+    prisma.contentItem.create({ data: { businessId: biz.id, type, status: "IDEA", origin: "AI", goal: "EDUCATIONAL", title: topic, topic, scheduledAt: at, versions: { create: { number: 0, hook: topic, createdBy: "AI" } } } });
+  const soon = await mk("POST", h(5), "Why sourdough rises");
+  const tomorrow = await mk("POST", h(40), "Our morning bake");
+  const later = await mk("POST", h(70), "Weekend special"); // outside the 48h post window
+  const story = await mk("STORY", h(40), "Fresh out of the oven"); // outside the 24h story window
+
+  const { queued } = await queueDueProduction(new Date(), { businessId: biz.id });
+  assert.equal(queued, 2);
+  const deadline = Date.now() + 60_000;
+  let done: string[] = [];
+  while (Date.now() < deadline) {
+    const rows = await prisma.contentItem.findMany({ where: { id: { in: [soon.id, tomorrow.id] } }, select: { status: true } });
+    done = rows.map((r) => r.status);
+    if (done.every((s) => s === "WAITING_APPROVAL" || s === "FAILED")) break;
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  assert.deepEqual(done, ["WAITING_APPROVAL", "WAITING_APPROVAL"]);
+  const untouched = await prisma.contentItem.findMany({ where: { id: { in: [later.id, story.id] } }, select: { status: true } });
+  assert.ok(untouched.every((r) => r.status === "IDEA"), "ideas outside their lead window stay ideas");
+  // A second sweep doesn't produce anything twice.
+  assert.equal((await queueDueProduction(new Date(), { businessId: biz.id })).queued, 0);
+});

@@ -7,6 +7,7 @@ import { createAgentRun } from "../agents/run";
 import { collectAll, fetchAccountMetrics, fetchContentMetrics, generateMonthlyReport, learnInsights } from "../analytics";
 import { processRenewals, renewSubscription } from "../billing";
 import { composeReelJob, generatePost, generateReel, onReelRenderFailed, pollReelRender, reviseItem } from "../content/production";
+import { produceIdea, queueDueProduction } from "../content/just-in-time";
 import { startGeneration } from "../content/workflow";
 import { getEntitlements, limitOf } from "../entitlements";
 import { alertAdmins, deliverNotification } from "../notifications";
@@ -58,7 +59,9 @@ export const handlers: { [N in JobName]: Handler<N> } = {
   "calendar.generate": h(async (d) => {
     const res = await runCalendarGeneration(d.businessId, d.strategyId, d.agentRunId);
     const business = await prisma.business.findUnique({ where: { id: d.businessId } });
-    if (business?.autoGenerateMonthly && res.created > 0) await dispatch("content.generateMonth", { businessId: d.businessId, strategyId: d.strategyId });
+    // The calendar is a plan of dated ideas. Nothing is produced in bulk: each idea is produced shortly
+    // before its date (see content/just-in-time), so ideas due in the next days start right away.
+    if (business?.autoGenerateMonthly && res.created > 0) await queueDueProduction();
     return res;
   }),
   "content.generateMonth": h(async (d) => generateMonth(d.businessId, d.strategyId)),
@@ -79,6 +82,7 @@ export const handlers: { [N in JobName]: Handler<N> } = {
 
   // ── Content ──
   "content.generatePost": h(async (d) => generatePost(d.businessId, d.contentItemId, d.agentRunId)),
+  "content.produce": h(async (d) => produceIdea(d.businessId, d.contentItemId)),
   "content.revise": h(async (d) => reviseItem(d)),
   "image.generate": h(async (d) => {
     await startGeneration(d.businessId, d.contentItemId, "POST");
@@ -113,6 +117,7 @@ export const handlers: { [N in JobName]: Handler<N> } = {
   "cron.refreshSocialTokens": h(async () => refreshExpiringTokens()),
   "cron.renewSubscriptions": h(async () => processRenewals()),
   "cron.collectAnalytics": h(async () => collectAll()),
+  "cron.produceDue": h(async () => queueDueProduction()),
   "cron.monthlyCycle": h(async () => {
     const businesses = await prisma.business.findMany({
       where: { deletedAt: null, suspendedAt: null, subscriptions: { some: { status: { in: ["ACTIVE", "TRIALING"] } } } },
