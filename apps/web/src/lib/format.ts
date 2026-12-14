@@ -17,9 +17,9 @@ export function num(n: number, locale: Locale = "he", compact = false) {
   return new Intl.NumberFormat(INTL[locale], compact ? { notation: "compact", maximumFractionDigits: 1 } : {}).format(n);
 }
 
-export function pct(n: number, locale: Locale = "he", signed = false) {
-  const s = new Intl.NumberFormat(INTL[locale], { style: "percent", maximumFractionDigits: 1, signDisplay: signed ? "exceptZero" : "auto" }).format(n / 100);
-  return s;
+/** Formats a ratio as a percentage: pct(0.064) → "6.4%". */
+export function pct(ratio: number, locale: Locale = "he", signed = false) {
+  return new Intl.NumberFormat(INTL[locale], { style: "percent", maximumFractionDigits: 1, signDisplay: signed ? "exceptZero" : "auto" }).format(ratio);
 }
 
 export function dateTime(d: Date | string | null | undefined, locale: Locale, tz?: string, style: "short" | "medium" | "long" = "medium") {

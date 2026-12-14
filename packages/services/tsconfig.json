@@ -4,5 +4,5 @@
     "strict": true, "esModuleInterop": true, "skipLibCheck": true, "noEmit": true,
     "allowImportingTsExtensions": false, "types": ["node"]
   },
-  "include": ["src"]
+  "include": ["src", "scripts"]
 }

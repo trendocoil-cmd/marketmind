@@ -8,7 +8,8 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test --import tsx --env-file=../../.env src/**/*.test.ts"
+    "test": "node --test --import tsx --env-file=../../.env src/**/*.test.ts",
+    "demo:data": "tsx --env-file=../../.env scripts/demo-data.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

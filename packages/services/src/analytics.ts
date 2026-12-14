@@ -155,7 +155,8 @@ export async function analyticsSummary(businessId: string, days = 30) {
   const topHours = [...hours.entries()].map(([hour, v]) => ({ hour, engagementRate: v.er / v.count, count: v.count })).sort((a, b) => b.engagementRate - a.engagementRate).slice(0, 3);
   const sorted = [...current].sort((a, b) => b.engagementRate * Math.log10(b.reach + 10) - a.engagementRate * Math.log10(a.reach + 10));
 
-  const change = (a: number, b: number) => (b ? (a - b) / b : a ? 1 : 0);
+  // No previous data → no comparison (undefined), rather than a misleading "+100%".
+  const change = (a: number, b: number) => (b ? (a - b) / b : undefined);
   return {
     range: { from, to, days },
     totals: { ...cur, followers: followersNow, followerGrowth: followersNow - followersThen },

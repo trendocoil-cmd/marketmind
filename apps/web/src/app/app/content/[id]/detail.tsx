@@ -333,7 +333,7 @@ function InstagramPreview({ data, version, t }: { data: DetailData; version: Det
       </div>
       <div className="px-3.5 pb-4 pt-2 text-sm leading-relaxed">
         {version?.caption ? (
-          <p className="line-clamp-6 whitespace-pre-wrap"><span className="font-semibold" dir="ltr">{data.account.name} </span>{version.caption}</p>
+          <p className="line-clamp-6 whitespace-pre-wrap"><span className="font-semibold" dir="ltr">{data.account.name}</span>{" "}{version.caption}</p>
         ) : (
           <div className="flex flex-col gap-1.5"><div className="h-2 w-4/5 rounded-full bg-surface-muted" /><div className="h-2 w-3/5 rounded-full bg-surface-muted" /></div>
         )}

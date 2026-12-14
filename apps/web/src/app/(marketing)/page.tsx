@@ -1,12 +1,14 @@
 import { AGENTS, brand } from "@marketmind/core";
-import { ArrowLeft, ArrowRight, BadgeCheck, Calendar, CheckCircle2, ChevronDown, Lightbulb, Quote, ShieldCheck, Sparkles, Star, XCircle } from "lucide-react";
+import { ArrowLeft, ArrowRight, BadgeCheck, Camera, CheckCircle2, ChevronDown, Quote, ShieldCheck, Sparkles, Star, XCircle } from "lucide-react";
 import Link from "next/link";
 import { AgentIcon, WhatsAppIcon } from "@/components/icons";
 import { HeroVisual } from "@/components/landing/hero-visual";
+import { Marquee } from "@/components/landing/marquee";
+import { BrowserShot, PhoneShot } from "@/components/landing/shots";
 import { Pricing } from "@/components/landing/pricing";
 import { buttonVariants } from "@/components/ui/button";
 import { dirOf } from "@/i18n/config";
-import { getDictionary, getLocale, getMessages } from "@/i18n/server";
+import { getLocale, getMessages } from "@/i18n/server";
 import { cn } from "@/lib/cn";
 import { faqItems, pricingPlans, publishedTestimonials, trialDays } from "@/lib/public-data";
 
@@ -22,9 +24,8 @@ function SectionHead({ eyebrow, title, subtitle, className }: { eyebrow?: string
 
 export default async function LandingPage() {
   const locale = await getLocale();
-  const [t, dict, plans, days, testimonials, faq] = await Promise.all([
+  const [t, plans, days, testimonials, faq] = await Promise.all([
     getMessages("landing", locale),
-    getDictionary(locale),
     pricingPlans(locale),
     trialDays(),
     publishedTestimonials(locale),
@@ -76,12 +77,26 @@ export default async function LandingPage() {
       {/* ───── Industries ───── */}
       <section className="py-12" aria-label={t.industries.title}>
         <p className="mb-6 text-center text-sm font-medium text-muted">{t.industries.title}</p>
-        <div className="relative overflow-hidden [mask-image:linear-gradient(90deg,transparent,black_12%,black_88%,transparent)]">
-          <div className="flex w-max animate-marquee gap-3">
-            {[...t.industries.list, ...t.industries.list].map((x, i) => (
-              <span key={i} className="whitespace-nowrap rounded-full border border-border bg-surface px-5 py-2.5 text-sm font-medium shadow-soft" aria-hidden={i >= t.industries.list.length}>{x}</span>
-            ))}
+        <Marquee
+          className="[mask-image:linear-gradient(90deg,transparent,black_10%,black_90%,transparent)]"
+          repeat={3}
+          itemDir={dirOf(locale)}
+          items={t.industries.list.map((x) => (
+            <span key={x} className="block whitespace-nowrap rounded-full border border-border bg-surface px-5 py-2.5 text-sm font-medium shadow-soft">{x}</span>
+          ))}
+        />
+      </section>
+
+      {/* ───── Product tour (real screenshots) ───── */}
+      <section className="overflow-hidden pb-24 pt-8">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          <SectionHead eyebrow={t.tour.eyebrow} title={t.tour.title} subtitle={t.tour.subtitle} />
+          <div className="relative pb-6 sm:pe-16 lg:pe-24">
+            <div className="absolute -inset-x-10 -top-10 bottom-0 -z-10 rounded-[3rem] bg-[radial-gradient(60%_60%_at_50%_40%,color-mix(in_oklab,var(--brand)_18%,transparent),transparent)]" aria-hidden />
+            <BrowserShot locale={locale} name="dashboard" alt={t.tour.dashboard} priority />
+            <PhoneShot locale={locale} name="approval-m" alt={t.tour.approval} className="absolute -bottom-2 end-0 hidden w-[24%] max-w-[260px] sm:block" />
           </div>
+          <p className="mt-6 flex items-center justify-center gap-2 text-center text-xs text-muted"><Camera className="size-3.5" />{t.demos.shotNote}</p>
         </div>
       </section>
 
@@ -148,23 +163,10 @@ export default async function LandingPage() {
               <h3 className="text-2xl font-bold tracking-tight sm:text-3xl">{t.demos.calendarTitle}</h3>
               <p className="mt-3 text-lg leading-relaxed text-muted">{t.demos.calendarDesc}</p>
             </div>
-            <div className="rounded-3xl border border-border bg-surface p-5 shadow-lift">
-              <div className="mb-3 flex items-center gap-2 text-sm font-semibold"><Calendar className="size-4 text-brand" />{t.demos.calendarTitle}</div>
-              <div className="grid grid-cols-7 gap-1.5">
-                {Array.from({ length: 28 }, (_, i) => {
-                  const kind = [2, 9, 16, 23].includes(i) ? "reel" : [0, 4, 7, 11, 14, 18, 21, 25].includes(i) ? "post" : [12].includes(i) ? "holiday" : null;
-                  return (
-                    <div key={i} className="flex aspect-square flex-col rounded-lg border border-border/70 p-1 text-[10px] text-muted">
-                      {i + 1}
-                      {kind && (
-                        <span className={cn("mt-auto h-1.5 rounded-full", kind === "reel" ? "bg-pink-400" : kind === "post" ? "bg-brand" : "bg-amber-400")} />
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-              <p className="mt-3 text-end text-[11px] text-muted">{t.demos.sampleNote}</p>
-            </div>
+            <figure>
+              <BrowserShot locale={locale} name="calendar" alt={t.tour.calendar} />
+              <figcaption className="mt-2 text-end text-[11px] text-muted">{t.demos.shotNote}</figcaption>
+            </figure>
           </div>
 
           {/* Approval */}
@@ -174,22 +176,11 @@ export default async function LandingPage() {
               <p className="mt-3 text-lg leading-relaxed text-muted">{t.demos.approvalDesc}</p>
               <p className="mt-4 inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-700"><WhatsAppIcon className="size-4" />{t.features.items[9]?.title}</p>
             </div>
-            <div className="flex flex-col gap-3 rounded-3xl border border-border bg-surface p-5 shadow-lift lg:order-1">
-              <div className="flex items-center gap-3 rounded-2xl bg-surface-muted p-3">
-                <div className="size-14 shrink-0 rounded-xl bg-[linear-gradient(150deg,#ffd1dc,#c4b5fd)]" />
-                <div className="min-w-0 flex-1">
-                  <div className="h-2 w-3/4 rounded-full bg-border" />
-                  <div className="mt-2 h-2 w-1/2 rounded-full bg-border" />
-                </div>
-                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">{dict.status.WAITING_APPROVAL}</span>
-              </div>
-              <div className="ms-auto max-w-[80%] rounded-2xl rounded-se-sm bg-brand px-4 py-2.5 text-sm text-white">{t.demos.approvalChatUser}</div>
-              <div className="me-auto flex max-w-[80%] items-start gap-2 rounded-2xl rounded-ss-sm bg-surface-muted px-4 py-2.5 text-sm"><Sparkles className="mt-0.5 size-4 shrink-0 text-brand" />{t.demos.approvalChatAi}</div>
-              <div className="mt-1 grid grid-cols-3 gap-2 text-center text-xs font-semibold">
-                <span className="rounded-xl bg-emerald-500 py-2 text-white">✓ {dict.status.APPROVED}</span>
-                <span className="rounded-xl bg-surface-muted py-2">✎ {dict.ui.edit}</span>
-                <span className="rounded-xl bg-surface-muted py-2 text-danger">✕ {dict.status.REJECTED}</span>
-              </div>
+            <div className="relative mx-auto flex w-full max-w-md items-center justify-center lg:order-1">
+              <div className="absolute inset-6 -z-10 rounded-full bg-[radial-gradient(closest-side,color-mix(in_oklab,var(--brand-accent)_25%,transparent),transparent)]" aria-hidden />
+              <PhoneShot locale={locale} name="approval-m" alt={t.tour.approval} className="w-[62%] max-w-[260px]" />
+              <div className="absolute end-0 top-[18%] max-w-[55%] rounded-2xl rounded-se-sm bg-brand px-4 py-2.5 text-sm text-white shadow-lift">{t.demos.approvalChatUser}</div>
+              <div className="absolute bottom-[16%] start-0 flex max-w-[60%] items-start gap-2 rounded-2xl rounded-ss-sm border border-border bg-surface px-4 py-2.5 text-sm shadow-lift"><Sparkles className="mt-0.5 size-4 shrink-0 text-brand" />{t.demos.approvalChatAi}</div>
             </div>
           </div>
 
@@ -199,15 +190,10 @@ export default async function LandingPage() {
               <h3 className="text-2xl font-bold tracking-tight sm:text-3xl">{t.demos.analyticsTitle}</h3>
               <p className="mt-3 text-lg leading-relaxed text-muted">{t.demos.analyticsDesc}</p>
             </div>
-            <div className="flex flex-col gap-3 rounded-3xl border border-border bg-surface p-5 shadow-lift">
-              {[t.demos.insight1, t.demos.insight2, t.demos.insight3].map((x) => (
-                <div key={x} className="flex items-start gap-3 rounded-2xl border border-border p-3.5">
-                  <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-amber-100 text-amber-700"><Lightbulb className="size-4" /></span>
-                  <p className="text-sm font-medium leading-relaxed">{x}</p>
-                </div>
-              ))}
-              <p className="text-end text-[11px] text-muted">{t.demos.sampleNote}</p>
-            </div>
+            <figure>
+              <BrowserShot locale={locale} name="analytics" alt={t.tour.analytics} />
+              <figcaption className="mt-2 text-end text-[11px] text-muted">{t.demos.shotNote}</figcaption>
+            </figure>
           </div>
         </div>
       </section>

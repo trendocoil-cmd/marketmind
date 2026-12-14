@@ -97,6 +97,7 @@
 @theme inline {
   --animate-float: float 6s ease-in-out infinite;
   --animate-marquee: marquee 40s linear infinite;
+  --animate-marquee-y: marquee-y 38s linear infinite;
   --animate-pulse-ring: pulse-ring 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
   --animate-flow: flow 9s linear infinite;
   @keyframes float {
@@ -106,6 +107,10 @@
   @keyframes marquee {
     from { transform: translateX(0); }
     to { transform: translateX(-50%); }
+  }
+  @keyframes marquee-y {
+    from { transform: translateY(0); }
+    to { transform: translateY(-50%); }
   }
   @keyframes pulse-ring {
     0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--brand) 40%, transparent); }

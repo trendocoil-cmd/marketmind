@@ -56,6 +56,14 @@ serves mock output unless `DEMO_MODE=true`.
 | Payments | implement the `PaymentProvider` contract for Cardcom / Tranzila / PayPlus / Grow and set `PAYMENT_PROVIDER`; webhook `<APP_URL>/api/webhooks/payments` |
 | Storage | `STORAGE_DRIVER=s3` + `S3_BUCKET`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (works with Cloudflare R2) |
 
+### Demo account & landing screenshots
+
+`npm run demo:data -w @marketmind/services` (dev only — refuses to run with `NODE_ENV=production`) creates a fully populated demo café
+(`demo@marketmind.local`, prints a password and a session token): AI posts and Reels, approvals, published content with metrics,
+a month of planned ideas and a follower/reach trend. The landing page uses real screenshots of that account,
+stored per UI language in `apps/web/public/showcase/<locale>/*.webp` (desktop 1440×900, mobile 390×844, captured with headless Chrome).
+Re-capture them after visible UI changes.
+
 ### Super Admin
 
 Sign up normally, set `SUPER_ADMIN_EMAIL` to that address and run `npm run db:seed` again. The panel is at `/admin`

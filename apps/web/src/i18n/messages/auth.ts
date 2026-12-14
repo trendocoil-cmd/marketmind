@@ -1,8 +1,11 @@
 import { defineMessages } from "./define";
 
+export type BusinessKind = "cafe" | "clinic" | "beauty" | "fitness" | "shop" | "realestate" | "restaurant" | "coach";
+
 export default defineMessages({
   he: {
     panelTitle: "צוות השיווק שלך מחכה לך",
+    showcase: { strip: "מתאים לכל סוג עסק — הנה מה שהמערכת יוצרת", approved: "אושר", tiles: [{ kind: "cafe", handle: "cafe.lior", caption: "קולד ברו חדש לקיץ ☀️" }, { kind: "clinic", handle: "dr.levi.dental", caption: "5 טיפים לחיוך בריא" }, { kind: "beauty", handle: "studio.noa", caption: "לק ג׳ל בצבעי הסתיו 💅" }, { kind: "fitness", handle: "fitbox.haifa", caption: "אימון של 20 דקות בבית" }, { kind: "shop", handle: "maya.boutique", caption: "הקולקציה החדשה כבר בחנות" }, { kind: "realestate", handle: "carmel.homes", caption: "4 חדרים עם נוף לים" }, { kind: "restaurant", handle: "zaatar.rest", caption: "תפריט צהריים עסקי חדש" }, { kind: "coach", handle: "roni.coach", caption: "3 טעויות של עסק מתחיל" }] as { kind: BusinessKind; handle: string; caption: string }[] },
     panelPoints: ["אסטרטגיה ותוכן מוכנים בכל חודש", "שום דבר לא עולה בלי האישור שלך", "פרסום אוטומטי לאינסטגרם"],
     login: { title: "ברוכים השבים 👋", subtitle: "התחברו לחשבון שלכם", submit: "התחברות", noAccount: "אין לכם חשבון?", signupLink: "הרשמה בחינם", forgot: "שכחתם סיסמה?", resetDone: "הסיסמה עודכנה. אפשר להתחבר עם הסיסמה החדשה.", verified: "המייל אומת בהצלחה ✓" },
     signup: { title: "בואו נתחיל", subtitle: "פותחים חשבון תוך דקה — בלי כרטיס אשראי", submit: "יצירת חשבון", hasAccount: "כבר יש לכם חשבון?", loginLink: "התחברות", agree: "בהרשמה אתם מסכימים ל{terms} ול{privacy}.", terms: "תנאי השימוש", privacy: "מדיניות הפרטיות" },
@@ -17,6 +20,7 @@ export default defineMessages({
   },
   en: {
     panelTitle: "Your marketing team is waiting",
+    showcase: { strip: "Built for every kind of business — here is what it creates", approved: "Approved", tiles: [{ kind: "cafe", handle: "cafe.lior", caption: "New summer cold brew ☀️" }, { kind: "clinic", handle: "dr.levi.dental", caption: "5 tips for a healthy smile" }, { kind: "beauty", handle: "studio.noa", caption: "Autumn gel colors 💅" }, { kind: "fitness", handle: "fitbox.haifa", caption: "A 20-minute home workout" }, { kind: "shop", handle: "maya.boutique", caption: "The new collection is in" }, { kind: "realestate", handle: "carmel.homes", caption: "4 rooms with a sea view" }, { kind: "restaurant", handle: "zaatar.rest", caption: "New business lunch menu" }, { kind: "coach", handle: "roni.coach", caption: "3 mistakes new businesses make" }] as { kind: BusinessKind; handle: string; caption: string }[] },
     panelPoints: ["Strategy and content ready every month", "Nothing goes live without your approval", "Automatic publishing to Instagram"],
     login: { title: "Welcome back 👋", subtitle: "Log in to your account", submit: "Log in", noAccount: "Don't have an account?", signupLink: "Sign up free", forgot: "Forgot password?", resetDone: "Password updated. Log in with your new password.", verified: "Email verified ✓" },
     signup: { title: "Let's get started", subtitle: "Create your account in a minute — no credit card", submit: "Create account", hasAccount: "Already have an account?", loginLink: "Log in", agree: "By signing up you agree to the {terms} and {privacy}.", terms: "Terms of Service", privacy: "Privacy Policy" },
@@ -31,6 +35,7 @@ export default defineMessages({
   },
   ar: {
     panelTitle: "فريق التسويق الخاص بك بانتظارك",
+    showcase: { strip: "مناسب لكل نوع من الأعمال — هذا ما يصنعه النظام", approved: "تمت الموافقة", tiles: [{ kind: "cafe", handle: "cafe.lior", caption: "كولد برو جديد للصيف ☀️" }, { kind: "clinic", handle: "dr.levi.dental", caption: "5 نصائح لابتسامة صحية" }, { kind: "beauty", handle: "studio.noa", caption: "ألوان جل الخريف 💅" }, { kind: "fitness", handle: "fitbox.haifa", caption: "تمرين 20 دقيقة في البيت" }, { kind: "shop", handle: "maya.boutique", caption: "التشكيلة الجديدة وصلت" }, { kind: "realestate", handle: "carmel.homes", caption: "4 غرف مع إطلالة على البحر" }, { kind: "restaurant", handle: "zaatar.rest", caption: "قائمة غداء جديدة" }, { kind: "coach", handle: "roni.coach", caption: "3 أخطاء للمشاريع الجديدة" }] as { kind: BusinessKind; handle: string; caption: string }[] },
     panelPoints: ["استراتيجية ومحتوى جاهزان كل شهر", "لا يُنشر شيء دون موافقتك", "نشر تلقائي على إنستغرام"],
     login: { title: "أهلًا بعودتك 👋", subtitle: "سجّل الدخول إلى حسابك", submit: "تسجيل الدخول", noAccount: "ليس لديك حساب؟", signupLink: "سجّل مجانًا", forgot: "نسيت كلمة المرور؟", resetDone: "تم تحديث كلمة المرور. سجّل الدخول بكلمة المرور الجديدة.", verified: "تم تأكيد البريد ✓" },
     signup: { title: "لنبدأ", subtitle: "أنشئ حسابك خلال دقيقة — بدون بطاقة ائتمان", submit: "إنشاء حساب", hasAccount: "لديك حساب بالفعل؟", loginLink: "تسجيل الدخول", agree: "بالتسجيل فإنك توافق على {terms} و{privacy}.", terms: "شروط الاستخدام", privacy: "سياسة الخصوصية" },
