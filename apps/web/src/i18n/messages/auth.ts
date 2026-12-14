@@ -5,6 +5,9 @@ export type BusinessKind = "cafe" | "clinic" | "beauty" | "fitness" | "shop" | "
 export default defineMessages({
   he: {
     heroTitle: "השיווק שלך, על טייס אוטומטי.",
+    heroSubtitle: "צוות AI שמתכנן, יוצר ומפרסם בשבילכם — ואתם רק מאשרים.",
+    heroSteps: ["מספרים על העסק", "ה-AI יוצר תוכן", "מאשרים ומתפרסם"],
+    links: { terms: "תנאי שימוש", privacy: "מדיניות פרטיות", contact: "צור קשר" },
     tabs: { login: "כניסה", signup: "פתיחת חשבון" },
     help: { q: "צריכים עזרה?", link: "דברו איתנו" },
     panelTitle: "צוות השיווק שלך מחכה לך",
@@ -23,6 +26,9 @@ export default defineMessages({
   },
   en: {
     heroTitle: "Your marketing, on autopilot.",
+    heroSubtitle: "An AI team that plans, creates and publishes for you — you just approve.",
+    heroSteps: ["Tell us about you", "AI creates", "Approve & publish"],
+    links: { terms: "Terms", privacy: "Privacy", contact: "Contact" },
     tabs: { login: "Log in", signup: "Create account" },
     help: { q: "Need help?", link: "Talk to us" },
     panelTitle: "Your marketing team is waiting",
@@ -41,6 +47,9 @@ export default defineMessages({
   },
   ar: {
     heroTitle: "تسويقك، على الطيار الآلي.",
+    heroSubtitle: "فريق ذكاء اصطناعي يخطط وينشئ وينشر لك — وأنت فقط توافق.",
+    heroSteps: ["عرّفنا على مشروعك", "الذكاء الاصطناعي ينشئ المحتوى", "وافق ويُنشر"],
+    links: { terms: "شروط الاستخدام", privacy: "سياسة الخصوصية", contact: "تواصل معنا" },
     tabs: { login: "دخول", signup: "فتح حساب" },
     help: { q: "تحتاج مساعدة؟", link: "تحدث معنا" },
     panelTitle: "فريق التسويق الخاص بك بانتظارك",
