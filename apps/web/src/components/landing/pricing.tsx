@@ -3,7 +3,6 @@
 import { Check, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { Rail } from "@/components/landing/rail";
 import { buttonVariants } from "@/components/ui/button";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/messages";
@@ -43,7 +42,7 @@ export function Pricing({ plans, t, locale, trialDays, ctaHref = "/signup" }: { 
           ))}
         </div>
       )}
-      <Rail label={t.title} className="w-full max-w-6xl" grid="md:grid-cols-3 md:gap-6" itemClassName="pt-4">
+      <div className="grid w-full max-w-6xl gap-6 pt-2 md:grid-cols-3">
         {plans.map((p) => {
           const price = yearly && p.yearlyPrice ? p.yearlyPrice : p.monthlyPrice;
           return (
@@ -79,7 +78,7 @@ export function Pricing({ plans, t, locale, trialDays, ctaHref = "/signup" }: { 
             </div>
           );
         })}
-      </Rail>
+      </div>
       <p className="text-xs text-muted">{t.vat}</p>
     </div>
   );

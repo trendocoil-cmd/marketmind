@@ -1,11 +1,10 @@
 import { AGENTS, brand } from "@marketmind/core";
-import { ArrowLeft, ArrowRight, BadgeCheck, Camera, CheckCircle2, ChevronDown, Quote, ShieldCheck, Star, XCircle } from "lucide-react";
-import Image from "next/image";
+import { ArrowLeft, ArrowRight, BadgeCheck, Info, CheckCircle2, ChevronDown, Quote, ShieldCheck, Star, XCircle } from "lucide-react";
 import Link from "next/link";
 import { AgentIcon } from "@/components/icons";
 import { Marquee } from "@/components/landing/marquee";
 import { Rail } from "@/components/landing/rail";
-import { BrowserShot, PhoneShot, shotSrc } from "@/components/landing/shots";
+import { AnalyticsMock, ApprovalMock, CalendarMock, ProductMock } from "@/components/landing/mocks";
 import { Pricing } from "@/components/landing/pricing";
 import { Reveal } from "@/components/motion/motion";
 import { buttonVariants } from "@/components/ui/button";
@@ -59,19 +58,7 @@ export default async function LandingPage() {
           </div>
           <p className="mt-4 flex items-center gap-2 text-sm text-muted"><ShieldCheck className="size-4 text-emerald-600" />{t.hero.trust}</p>
 
-          {/* Small screens: the approval screen in a phone, cut by the section edge */}
-          <div className="relative mt-10 h-[19rem] w-[15rem] animate-fade-up overflow-hidden [animation-delay:240ms] sm:hidden">
-            <PhoneShot locale={locale} name="approval-m" alt={t.tour.approval} className="shadow-lift" />
-          </div>
-          {/* Larger screens: dashboard + phone */}
-          <div className="relative mt-14 hidden w-full max-w-5xl animate-fade-up [animation-delay:240ms] sm:block">
-            <div className="h-[22rem] overflow-hidden rounded-t-2xl md:h-[30rem] lg:h-[34rem]">
-              <BrowserShot locale={locale} name="dashboard" alt={t.tour.dashboard} priority className="rounded-b-none" />
-            </div>
-            <div className="absolute -bottom-px end-4 h-[78%] w-[22%] max-w-[230px] overflow-hidden lg:end-8">
-              <PhoneShot locale={locale} name="approval-m" alt={t.tour.approval} className="rounded-b-none border-b-0" />
-            </div>
-          </div>
+          <ProductMock m={t.mock} className="mt-10 mb-16 w-full max-w-5xl animate-fade-up [animation-delay:240ms] sm:mt-14 sm:mb-20 lg:mb-24" />
         </div>
       </section>
 
@@ -93,15 +80,17 @@ export default async function LandingPage() {
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <SectionHead eyebrow={t.how.eyebrow} title={t.how.title} subtitle={t.how.subtitle} />
           <Reveal>
-            <Rail label={t.how.eyebrow} grid="md:grid-cols-2 lg:grid-cols-3">
+            <ol className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
               {t.how.steps.map((s, i) => (
-                <div key={s.title} className="flex w-full flex-col rounded-2xl border border-border bg-surface p-6">
-                  <span className="text-sm font-semibold tabular-nums text-brand" dir="ltr">{String(i + 1).padStart(2, "0")}</span>
-                  <h3 className="mt-3 text-lg font-semibold">{s.title}</h3>
-                  <p className="mt-2 leading-relaxed text-muted">{s.desc}</p>
-                </div>
+                <li key={s.title} className="flex gap-4 rounded-2xl border border-border bg-surface p-4 sm:flex-col sm:gap-0 sm:p-6">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-50 text-sm font-semibold tabular-nums text-brand sm:mb-4" dir="ltr">{i + 1}</span>
+                  <div>
+                    <h3 className="font-semibold sm:text-lg">{s.title}</h3>
+                    <p className="mt-1 text-sm leading-relaxed text-muted sm:mt-2 sm:text-base">{s.desc}</p>
+                  </div>
+                </li>
               ))}
-            </Rail>
+            </ol>
           </Reveal>
         </div>
       </section>
@@ -113,16 +102,12 @@ export default async function LandingPage() {
           <Reveal>
             <Rail label={t.tour.eyebrow} breakpoint="lg" grid="lg:grid-cols-3">
               {([
-                ["calendar", t.demos.calendarTitle, t.demos.calendarDesc, t.tour.calendar],
-                ["approval", t.demos.approvalTitle, t.demos.approvalDesc, t.tour.approval],
-                ["analytics", t.demos.analyticsTitle, t.demos.analyticsDesc, t.tour.analytics],
-              ] as const).map(([name, title, desc, alt]) => (
-                <article key={name} className="flex w-full flex-col overflow-hidden rounded-2xl border border-border bg-surface">
-                  {/* Phone-size screenshot on small screens, desktop one from sm up; lazy, so only the visible one is fetched */}
-                  <div className="relative aspect-[5/4] overflow-hidden border-b border-border bg-surface-muted sm:aspect-[16/11]">
-                    <Image src={shotSrc(locale, `${name}-m`)} alt={alt} fill sizes="85vw" className="object-cover object-top sm:hidden" />
-                    <Image src={shotSrc(locale, name)} alt={alt} fill sizes="(min-width: 1024px) 33vw, 46vw" className="hidden object-cover object-top sm:block" />
-                  </div>
+                [<CalendarMock key="c" m={t.mock} />, t.demos.calendarTitle, t.demos.calendarDesc, t.tour.calendar],
+                [<ApprovalMock key="a" m={t.mock} />, t.demos.approvalTitle, t.demos.approvalDesc, t.tour.approval],
+                [<AnalyticsMock key="n" m={t.mock} />, t.demos.analyticsTitle, t.demos.analyticsDesc, t.tour.analytics],
+              ] as const).map(([visual, title, desc, alt]) => (
+                <article key={title} className="flex w-full flex-col overflow-hidden rounded-2xl border border-border bg-surface">
+                  <div role="img" aria-label={alt} className="aspect-[16/11] overflow-hidden border-b border-border">{visual}</div>
                   <div className="p-5 sm:p-6">
                     <h3 className="text-lg font-semibold">{title}</h3>
                     <p className="mt-2 text-sm leading-relaxed text-muted sm:text-base">{desc}</p>
@@ -131,7 +116,7 @@ export default async function LandingPage() {
               ))}
             </Rail>
           </Reveal>
-          <p className="mt-6 flex items-center justify-center gap-2 text-center text-xs text-muted"><Camera className="size-3.5" />{t.demos.shotNote}</p>
+          <p className="mt-6 flex items-center justify-center gap-2 text-center text-xs text-muted"><Info className="size-3.5" />{t.demos.shotNote}</p>
         </div>
       </section>
 
@@ -209,7 +194,7 @@ export default async function LandingPage() {
         <section className="py-16 sm:py-24">
           <div className="mx-auto max-w-7xl px-4 sm:px-6">
             <SectionHead eyebrow={t.testimonials.eyebrow} title={t.testimonials.title} />
-            <Rail label={t.testimonials.eyebrow}>
+            <div className="grid gap-4 md:grid-cols-3 md:gap-5">
               {testimonials.map((r) => (
                 <figure key={r.id} className="flex w-full flex-col rounded-3xl border border-border bg-surface p-6">
                   <Quote className="size-6 text-brand/40" />
@@ -232,7 +217,7 @@ export default async function LandingPage() {
                   </figcaption>
                 </figure>
               ))}
-            </Rail>
+            </div>
           </div>
         </section>
       )}
