@@ -1,3 +1,4 @@
+import { daysUntil } from "@/lib/dates";
 import { prisma } from "@marketmind/db";
 import { getCreditBalances, getEntitlements } from "@marketmind/services/entitlements";
 import { mediaUrl } from "@marketmind/services/media";
@@ -20,7 +21,7 @@ export default async function AppLayout({ children }: LayoutProps<"/app">) {
     ctx.business.logoMediaId ? prisma.mediaFile.findUnique({ where: { id: ctx.business.logoMediaId } }) : null,
   ]);
   const canBill = ctx.permissions.includes("billing.manage");
-  const daysLeft = Math.max(0, Math.ceil((ent.periodEnd.getTime() - Date.now()) / 86400_000));
+  const daysLeft = daysUntil(ent.periodEnd);
   const nav = { allowed: ctx.permissions, groups: t.shell.groups, adminLabel: t.shell.adminPanel, isAdmin: isPlatformAdmin(ctx.user.systemRole) };
 
   return (

@@ -27,12 +27,46 @@ packages/
 
 AI providers are configured in the DB (`AIProvider`: enabled, priority, fallback, encrypted API key, cost) and managed from the Admin Panel.
 
-## Getting started
+## Getting started (local, no external accounts needed)
 
-1. `cp .env.example .env` and fill in `DATABASE_URL` (Neon), `REDIS_URL` (Upstash), and generate `ENCRYPTION_KEY` / `SESSION_SECRET` with `openssl rand -base64 32`.
-2. `npm install`
-3. `npm run db:generate && npm run db:push && npm run db:seed`
-4. `npm run dev` (web, http://localhost:3000) and `npm run dev:worker` (background jobs)
+1. `cp .env.example .env`, then generate `ENCRYPTION_KEY` / `SESSION_SECRET` with `openssl rand -base64 32`.
+2. Database: any PostgreSQL. For a zero-setup local DB run `npx prisma dev` (in `packages/db`) and put the printed URL in
+   `DATABASE_URL`. That local server allows **one connection**, so also set `DATABASE_POOL_MAX=1`.
+3. `npm install && npm run db:generate && npm run db:push && npm run db:seed`
+4. `npm run dev` → http://localhost:3000
+
+Without `REDIS_URL`, jobs run **inline** inside the web process and a small in-process scheduler handles cron work
+(publishing, renewals, analytics). With `REDIS_URL`, run `npm run dev:worker` too (BullMQ). Set `INLINE_SCHEDULER=off`
+to disable the in-process scheduler.
+
+Without API keys every provider falls back to a **mock** (AI fixtures, branded placeholder images, a mock Instagram account,
+a test checkout page at `/billing/mock-checkout`), so every flow can be clicked through end to end. Production never
+serves mock output unless `DEMO_MODE=true`.
+
+### Turning on the real providers
+
+| What | How |
+|---|---|
+| Claude (text, strategy, captions) | `ANTHROPIC_API_KEY` in `.env`, or Admin → AI providers. Model `claude-opus-5-5`, with server-side refusal fallbacks enabled (`fallbacks: "default"`). For local experiments you can also sign in with `ant auth login`. |
+| Images | `OPENAI_API_KEY` or Admin → AI providers |
+| Video / voice / presenter | Admin → AI providers (Runway, Kling, Luma, ElevenLabs, HeyGen, Synthesia adapters are wired as placeholders until their API contracts are finalized) |
+| Instagram | `META_APP_ID` + `META_APP_SECRET` (the mock account turns off automatically once they are set); redirect URI `<APP_URL>/api/social/instagram/callback` |
+| WhatsApp approvals | `WHATSAPP_PROVIDER=meta`, phone number id, access token, `WHATSAPP_VERIFY_TOKEN`; webhook `<APP_URL>/api/webhooks/whatsapp` (signature checked with `META_APP_SECRET`) |
+| Email | `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` |
+| Payments | implement the `PaymentProvider` contract for Cardcom / Tranzila / PayPlus / Grow and set `PAYMENT_PROVIDER`; webhook `<APP_URL>/api/webhooks/payments` |
+| Storage | `STORAGE_DRIVER=s3` + `S3_BUCKET`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (works with Cloudflare R2) |
+
+### Super Admin
+
+Sign up normally, set `SUPER_ADMIN_EMAIL` to that address and run `npm run db:seed` again. The panel is at `/admin`
+(overview & MRR, businesses, users, profitability, plans/prices/trial/credit packs, AI providers, testimonials & FAQ,
+support tickets, errors/jobs/audit log). `SUPPORT` staff can view and handle tickets/errors; everything touching money,
+providers, roles or account state needs `SUPER_ADMIN`.
+
+### Tests & checks
+
+`npm run test -w @marketmind/services` (full content lifecycle against a real DB) · `npx tsc --noEmit -p apps/web` ·
+`npx eslint src` in `apps/web`.
 
 ## Renaming the product
 
@@ -41,11 +75,12 @@ Set `NEXT_PUBLIC_BRAND_*` variables (name, domain, colors, logo). No code change
 ## Build stages
 
 1. ✅ Foundation — schema, provider layers, queues, security primitives, i18n/RTL, design system
-2. Auth + onboarding wizard + Brand Brain + uploads
-3. Landing page
-4. AI layer + agents + first marketing plan
-5. Content creation, versions, approvals, calendar
-6. Workers, Instagram publishing, notifications
-7. Payments, plans, credits, billing
-8. Analytics, insights, monthly reports, admin panel
-9. Hardening — rate limits, audit, tests, deployment
+2. ✅ Services engine — AI agents, content workflow & versions, approvals, publishing with retries, analytics & learning, billing, auth, notifications, jobs
+3. ✅ Web app — landing, auth (email + Google), onboarding wizard, app shell, dashboard, AI team, calendar, create, posts/Reels, content detail & change requests, campaigns, assistant, notifications
+4. ✅ Growth, settings, public & admin — analytics & monthly reports, media library, social accounts, billing & credits, webhooks, settings (Brand Brain, automation, team, account security, deletion), legal pages, help, contact, Super Admin panel
+
+### Still placeholders
+
+Real video/presenter vendor calls and server-side Reel composition (ffmpeg), Facebook/TikTok/LinkedIn publishing,
+Israeli payment-processor adapters, presigned direct-to-bucket uploads for very large videos, and a lawyer's review of
+the legal texts.

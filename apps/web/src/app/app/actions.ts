@@ -39,3 +39,11 @@ export async function startNewBusiness() {
   await prisma.session.update({ where: { id: m.session.id }, data: { activeBusinessId: NEW_BUSINESS } });
   redirect("/onboarding");
 }
+
+export async function cancelNewBusiness() {
+  const m = await getMembership();
+  if (!m) redirect("/login");
+  const first = m.memberships[0];
+  await prisma.session.update({ where: { id: m.session.id }, data: { activeBusinessId: first?.businessId ?? null } });
+  redirect(first ? "/app" : "/onboarding");
+}

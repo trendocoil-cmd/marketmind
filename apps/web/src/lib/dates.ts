@@ -16,3 +16,6 @@ export const addMonths = (ymd: string, n: number) => {
 };
 export const isYmd = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(toUtc(s).getTime());
 export const daysBetween = (a: string, b: string) => Math.round((toUtc(b).getTime() - toUtc(a).getTime()) / 86400_000);
+
+/** Whole days from now until `d` (never negative). Kept out of components so render stays pure. */
+export const daysUntil = (d: Date) => Math.max(0, Math.ceil((d.getTime() - Date.now()) / 86400_000));

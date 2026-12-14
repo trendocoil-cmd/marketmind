@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@marketmind/db";
 import { getActiveSubscription } from "@marketmind/services/entitlements";
@@ -60,7 +61,7 @@ export default async function OnboardingPage({ searchParams }: PageProps<"/onboa
       content = (
         <PlanStep t={t} plans={plans} trialDays={used ? 0 : days} locale={locale} perMonth={landing.pricing.perMonth}
           activePlan={sub ? loc(sub.plan.nameI18n, locale) || sub.plan.name : null}
-          initialPlan={typeof sp.plan === "string" ? sp.plan : undefined} />
+          initialPlan={typeof sp.plan === "string" ? sp.plan : ((await cookies()).get("mm_plan")?.value ?? undefined)} />
       );
     }
   }

@@ -1,5 +1,6 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { AppError } from "@marketmind/core";
 import { acceptInvite, logIn, requestPasswordReset, resetPassword, signUp } from "@marketmind/services/auth";
 import { rateLimit, resetRateLimit } from "@marketmind/services/rate-limit";
@@ -33,6 +34,7 @@ export const signupAction = formAction(
     await rateLimit("signup", ip);
     const user = await signUp({ name, email, password, locale: await getLocale(), referralCode: ref, ip });
     await startSession(user.id);
+    if (plan && /^[a-z0-9_-]{1,20}$/.test(plan)) (await cookies()).set("mm_plan", plan, { path: "/onboarding", maxAge: 86400, httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" });
     redirect(safeNext(next) ?? `/onboarding${plan ? `?plan=${encodeURIComponent(plan)}` : ""}`);
   },
 );

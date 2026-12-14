@@ -28,7 +28,7 @@ export function CalendarView({ view, anchor, today, from, to, items, events, loc
   t: Messages<"content">["calendar"]; statusLabels: Record<string, string>; canEdit: boolean; canCreate: boolean;
 }) {
   const router = useRouter();
-  const [pending, start] = useTransition();
+  const [, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [local, setLocal] = useState(items);

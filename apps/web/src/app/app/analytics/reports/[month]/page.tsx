@@ -16,6 +16,17 @@ type Rec = { whatWorked?: string[]; whatDidnt?: string[]; recommendations?: stri
 type Plan = { focus?: string[]; contentMixChange?: string };
 type Row = { id: string; title: string | null; type: "POST" | "CAROUSEL" | "REEL" | "STORY"; reach: number; engagementRate: number };
 
+function List({ title, items, tone }: { title: string; items?: string[]; tone: string }) {
+  return (
+    items?.length ? (
+      <section className="break-inside-avoid rounded-3xl border border-border bg-surface p-6 shadow-soft print:shadow-none">
+        <h2 className="mb-3 font-semibold">{title}</h2>
+        <ul className="flex flex-col gap-2">{items.map((i) => <li key={i} className="flex gap-2 text-sm"><span className={`mt-1.5 size-1.5 shrink-0 rounded-full ${tone}`} />{i}</li>)}</ul>
+      </section>
+    ) : null
+  );
+}
+
 export default async function ReportPage({ params }: PageProps<"/app/analytics/reports/[month]">) {
   const { month } = await params;
   if (!/^\d{4}-\d{2}$/.test(month)) notFound();
@@ -31,13 +42,6 @@ export default async function ReportPage({ params }: PageProps<"/app/analytics/r
   const best = (Array.isArray(report.bestContent) ? report.bestContent : []) as Row[];
   const monthName = new Intl.DateTimeFormat(intlLocale(locale), { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-01T00:00:00Z`));
 
-  const List = ({ title, items, tone }: { title: string; items?: string[]; tone: string }) =>
-    items?.length ? (
-      <section className="break-inside-avoid rounded-3xl border border-border bg-surface p-6 shadow-soft print:shadow-none">
-        <h2 className="mb-3 font-semibold">{title}</h2>
-        <ul className="flex flex-col gap-2">{items.map((i) => <li key={i} className="flex gap-2 text-sm"><span className={`mt-1.5 size-1.5 shrink-0 rounded-full ${tone}`} />{i}</li>)}</ul>
-      </section>
-    ) : null;
 
   return (
     <article className="mx-auto flex max-w-4xl flex-col gap-6">
