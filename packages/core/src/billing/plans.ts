@@ -112,8 +112,8 @@ export const DEFAULT_PLANS: DefaultPlan[] = [
   {
     key: "pro",
     name: { he: "Pro", en: "Pro", ar: "Pro" },
-    monthlyPrice: 199900,
-    yearlyPrice: 1999000,
+    monthlyPrice: 249900,
+    yearlyPrice: 2499000,
     credits: { generation: 1000, image: 120, video: 300 }, // 10 Reels × 30 s
     limits: {
       posts_per_month: 16, reels_per_month: 10, stories_per_month: 20, ai_images: 120, ai_videos: 10,
