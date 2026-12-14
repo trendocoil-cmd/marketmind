@@ -5,7 +5,7 @@ import { AuthTabs } from "@/components/auth/auth-tabs";
 import type { Tile } from "@/components/auth/business-tiles";
 import { TileFan } from "@/components/auth/tile-fan";
 import { Logo } from "@/components/brand/logo";
-import { LanguageSwitcher } from "@/components/i18n/language-switcher";
+import { LanguageMenu } from "@/components/i18n/language-menu";
 import { dirOf } from "@/i18n/config";
 import { getLocale, getMessages } from "@/i18n/server";
 
@@ -29,7 +29,7 @@ export default async function AuthLayout({ children }: LayoutProps<"/">) {
 
         <div className="relative z-10 mx-auto flex w-full max-w-7xl items-center justify-between px-5 pt-5 sm:px-8 lg:px-12 lg:pt-8">
           <Link href="/" aria-label="Home"><Logo /></Link>
-          <LanguageSwitcher className="rounded-xl border border-border bg-surface px-3 py-2 shadow-soft" />
+          <LanguageMenu />
         </div>
 
         <div className="relative mx-auto w-full max-w-7xl lg:grid lg:flex-1 lg:grid-cols-2 lg:items-center lg:gap-12 lg:px-12 lg:py-10">

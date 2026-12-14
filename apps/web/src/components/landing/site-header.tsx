@@ -1,9 +1,10 @@
 "use client";
 
-import { Menu, X } from "lucide-react";
+import { LayoutDashboard, LogIn, Menu, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Logo } from "@/components/brand/logo";
+import { LanguageMenu } from "@/components/i18n/language-menu";
 import { LanguageSwitcher } from "@/components/i18n/language-switcher";
 import { buttonVariants } from "@/components/ui/button";
 import { useI18n } from "@/i18n/client";
@@ -30,18 +31,43 @@ export function SiteHeader({ signedIn }: { signedIn: boolean }) {
 
   return (
     <header className={cn("sticky top-0 z-40 transition-all", scrolled ? "glass border-b border-border/70" : "bg-transparent")}>
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
-        <Link href="/" aria-label="Home" onClick={() => setOpen(false)}>
+      {/* Small screens: menu at the start edge · name in the middle · language + login at the end */}
+      <div className="grid h-16 grid-cols-[1fr_auto_1fr] items-center px-3 md:hidden">
+        <div className="flex justify-start">
+          <button type="button" className="grid size-10 place-items-center rounded-xl hover:bg-surface-muted" aria-label={dict.ui.menu} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+            {open ? <X className="size-5" /> : <Menu className="size-5" />}
+          </button>
+        </div>
+        <Link href="/" aria-label="Home" onClick={() => setOpen(false)} className="max-[380px]:[&_.text-lg]:text-base">
           <Logo />
         </Link>
-        <nav className="hidden items-center gap-1 md:flex" aria-label="Main">
+        <div className="flex items-center justify-end gap-1.5">
+          <LanguageMenu />
+          {signedIn ? (
+            <Link href="/app" aria-label={dict.nav.dashboard} className="grid size-9 place-items-center rounded-xl bg-foreground text-background shadow-soft">
+              <LayoutDashboard className="size-5" strokeWidth={1.8} />
+            </Link>
+          ) : (
+            <Link href="/login" aria-label={dict.common.login} className="grid size-9 place-items-center rounded-xl bg-foreground text-background shadow-soft">
+              <LogIn className="size-5 rtl:-scale-x-100" strokeWidth={1.8} />
+            </Link>
+          )}
+        </div>
+      </div>
+
+      {/* Medium screens and up */}
+      <div className="mx-auto hidden h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 md:flex">
+        <Link href="/" aria-label="Home">
+          <Logo />
+        </Link>
+        <nav className="flex items-center gap-1" aria-label="Main">
           {links.map((l) => (
             <a key={l.href} href={l.href} className="rounded-lg px-3 py-2 text-sm font-medium text-muted transition hover:bg-surface-muted hover:text-foreground">
               {l.label}
             </a>
           ))}
         </nav>
-        <div className="hidden items-center gap-3 md:flex">
+        <div className="flex items-center gap-3">
           <LanguageSwitcher />
           {signedIn ? (
             <Link href="/app" className={buttonVariants({ variant: "gradient", size: "sm" })}>{dict.nav.dashboard}</Link>
@@ -52,9 +78,6 @@ export function SiteHeader({ signedIn }: { signedIn: boolean }) {
             </>
           )}
         </div>
-        <button type="button" className="grid size-10 place-items-center rounded-xl hover:bg-surface-muted md:hidden" aria-label={dict.ui.menu} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-          {open ? <X className="size-5" /> : <Menu className="size-5" />}
-        </button>
       </div>
       {open && (
         <div className="glass border-t border-border px-4 pb-6 pt-2 md:hidden">
@@ -74,7 +97,6 @@ export function SiteHeader({ signedIn }: { signedIn: boolean }) {
                 <Link href="/login" className={buttonVariants({ variant: "secondary" })}>{dict.common.login}</Link>
               </>
             )}
-            <LanguageSwitcher className="mt-2 justify-center" />
           </div>
         </div>
       )}
