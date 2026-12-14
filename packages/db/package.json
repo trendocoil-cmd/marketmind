@@ -12,6 +12,7 @@
     "generate": "prisma generate",
     "push": "prisma db push",
     "migrate": "prisma migrate dev",
+    "deploy": "prisma migrate deploy",
     "seed": "tsx --env-file=../../.env prisma/seed.ts",
     "studio": "prisma studio",
     "typecheck": "tsc --noEmit"

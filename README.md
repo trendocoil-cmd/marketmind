@@ -32,7 +32,17 @@ AI providers are configured in the DB (`AIProvider`: enabled, priority, fallback
 1. `cp .env.example .env`, then generate `ENCRYPTION_KEY` / `SESSION_SECRET` with `openssl rand -base64 32`.
 2. Database: any PostgreSQL. For a zero-setup local DB run `npx prisma dev` (in `packages/db`) and put the printed URL in
    `DATABASE_URL`. That local server allows **one connection**, so also set `DATABASE_POOL_MAX=1`.
-3. `npm install && npm run db:generate && npm run db:push && npm run db:seed`
+3. `npm install && npm run db:generate && npm run db:deploy && npm run db:seed`
+   (`db:deploy` applies `packages/db/prisma/migrations`; after changing `schema.prisma` create a new migration with `npm run db:migrate`.)
+
+### Supabase (hosted Postgres)
+
+- `DATABASE_URL` = the **Transaction pooler** URI (port 6543) — used by the app.
+- `DIRECT_URL` = the **Session pooler** URI (port 5432) — used only by migrations.
+- TLS is verified against Supabase's root CA, which is bundled in `packages/db/src/supabase-ca.ts` (certificate checks are
+  never switched off). Other hosts with a private CA can pass it as `DATABASE_CA_CERT` (PEM).
+- The `lockdown` migration revokes all access of Supabase's `anon` / `authenticated` roles and enables RLS on every table;
+  only the table owner the app connects as can read data. Keep the Supabase **Data API disabled** — the app doesn't use it.
 4. `npm run dev` → http://localhost:3000
 
 Without `REDIS_URL`, jobs run **inline** inside the web process and a small in-process scheduler handles cron work

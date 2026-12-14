@@ -9,6 +9,7 @@
     "db:generate": "npm run generate -w @marketmind/db",
     "db:push": "npm run push -w @marketmind/db",
     "db:migrate": "npm run migrate -w @marketmind/db",
+    "db:deploy": "npm run deploy -w @marketmind/db",
     "db:seed": "npm run seed -w @marketmind/db",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },
