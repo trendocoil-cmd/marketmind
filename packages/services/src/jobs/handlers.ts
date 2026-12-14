@@ -5,7 +5,7 @@ import { runBusinessResearch, runCalendarGeneration, runFirstPlan, runMonthlyStr
 import { createAgentRun } from "../agents/run";
 import { collectAll, fetchAccountMetrics, fetchContentMetrics, generateMonthlyReport, learnInsights } from "../analytics";
 import { processRenewals, renewSubscription } from "../billing";
-import { generatePost, generateReel, onReelRenderFailed, pollReelRender, reviseItem } from "../content/production";
+import { composeReelJob, generatePost, generateReel, onReelRenderFailed, pollReelRender, reviseItem } from "../content/production";
 import { startGeneration } from "../content/workflow";
 import { getEntitlements, limitOf } from "../entitlements";
 import { alertAdmins, deliverNotification } from "../notifications";
@@ -81,6 +81,7 @@ export const handlers: { [N in JobName]: Handler<N> } = {
   }),
   "reel.generate": h(async (d) => generateReel(d.businessId, d.contentItemId, d.agentRunId)),
   "reel.render": h(async (d) => pollReelRender(d), async (d, err) => onReelRenderFailed(d.contentItemId, err)),
+  "reel.compose": h(async (d) => composeReelJob(d), async (d, err) => onReelRenderFailed(d.contentItemId, err)),
   "assistant.reply": h(async (d) => assistantReply(d.businessId, d.threadId)),
   "report.monthly": h(async (d) => generateMonthlyReport(d.businessId, d.month)),
 

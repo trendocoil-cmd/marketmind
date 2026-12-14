@@ -30,7 +30,22 @@ const log = createLogger("ai");
 const ENV_KEYS: Partial<Record<string, string | undefined>> = {
   anthropic: process.env.ANTHROPIC_API_KEY,
   "openai-image": process.env.OPENAI_API_KEY,
+  higgsfield: process.env.HIGGSFIELD_API_KEY,
+  "gemini-omni": process.env.GEMINI_API_KEY,
+  heygen: process.env.HEYGEN_API_KEY,
+  elevenlabs: process.env.ELEVENLABS_API_KEY,
 };
+
+const ENV_KIND: Record<string, AIKind> = { anthropic: "TEXT", "openai-image": "IMAGE", higgsfield: "VIDEO", "gemini-omni": "VIDEO", heygen: "PRESENTER", elevenlabs: "VOICE" };
+const ENV_MODEL: Record<string, string | undefined> = { higgsfield: process.env.HIGGSFIELD_MODEL || undefined, "gemini-omni": process.env.GEMINI_VIDEO_MODEL || undefined };
+
+/** Optional vendor settings from env (the Admin Panel's JSON config takes precedence when a DB row exists). */
+function envConfig(key: string): Record<string, unknown> | undefined {
+  const e = process.env;
+  if (key === "heygen") return { avatarId: e.HEYGEN_AVATAR_ID, voices: { he: e.HEYGEN_VOICE_HE, en: e.HEYGEN_VOICE_EN, ar: e.HEYGEN_VOICE_AR, default: e.HEYGEN_VOICE_HE || e.HEYGEN_VOICE_EN } };
+  if (key === "elevenlabs") return { voices: { default: e.ELEVENLABS_VOICE_ID, he_male: e.ELEVENLABS_VOICE_ID_MALE, en_male: e.ELEVENLABS_VOICE_ID_MALE, ar_male: e.ELEVENLABS_VOICE_ID_MALE } };
+  return undefined;
+}
 
 async function loadChain<K extends AIKind>(kind: K): Promise<ResolvedProvider<K>[]> {
   registerAdapters();
@@ -47,9 +62,11 @@ async function loadChain<K extends AIKind>(kind: K): Promise<ResolvedProvider<K>
     if (r.key !== "mock" && !apiKey) continue;
     records.push({ id: r.id, key: r.key, model: r.model, apiKey, config: (r.config as Record<string, unknown> | null) ?? null, costPerUnit: r.costPerUnit });
   }
-  // A real key in the environment works even before an admin creates the DB row.
-  if (kind === "TEXT" && !records.some((r) => r.key === "anthropic") && process.env.ANTHROPIC_API_KEY) {
-    records.unshift({ id: "", key: "anthropic", apiKey: process.env.ANTHROPIC_API_KEY });
+  // A real key in the environment works even before an admin creates the DB row (DB rows win and keep their order).
+  for (const [key, k] of Object.entries(ENV_KIND)) {
+    if (k !== kind || rows.some((r) => r.key === key) || !ENV_KEYS[key]) continue;
+    const mockAt = records.findIndex((r) => r.key === "mock");
+    records.splice(mockAt === -1 ? records.length : mockAt, 0, { id: "", key, apiKey: ENV_KEYS[key], model: ENV_MODEL[key], config: envConfig(key) });
   }
   // Mock is the last resort in development so every flow works without keys. Production never serves mock output
   // unless DEMO_MODE=true (sales demos / staging).
@@ -153,8 +170,14 @@ export async function generateImages(ctx: AICallContext, req: ImageRequest) {
   return { images: value.images, providerKey };
 }
 
+const VIDEO_SUBMIT_TIMEOUT_MS = 6 * 60_000;
+
 export async function submitVideo(ctx: AICallContext, req: VideoRequest) {
-  const { value, providerKey } = await run("VIDEO", { ...ctx, credit: ctx.credit ?? { op: "video.second", units: req.durationSec } }, 60_000, async (p) => ({ ...(await p.submit(req)), usage: { units: req.durationSec } }));
+  // Some vendors (Gemini Omni) render synchronously inside submit → generous timeout.
+  const { value, providerKey } = await run("VIDEO", { ...ctx, credit: ctx.credit ?? { op: "video.second", units: req.durationSec } }, VIDEO_SUBMIT_TIMEOUT_MS, async (p) => {
+    const r = await p.submit(req);
+    return { jobId: r.jobId, usage: { units: req.durationSec, ...r.usage } };
+  });
   return { jobId: value.jobId, providerKey };
 }
 
@@ -166,7 +189,10 @@ export async function pollVideo(providerKey: string, jobId: string) {
 }
 
 export async function submitPresenter(ctx: AICallContext, req: PresenterRequest) {
-  const { value, providerKey } = await run("PRESENTER", { ...ctx, credit: ctx.credit ?? { op: "video.presenter" } }, 60_000, async (p) => ({ ...(await p.submit(req)), usage: { units: 1 } }));
+  const { value, providerKey } = await run("PRESENTER", { ...ctx, credit: ctx.credit ?? { op: "video.presenter" } }, 60_000, async (p) => {
+    const r = await p.submit(req);
+    return { jobId: r.jobId, usage: { units: 1, ...r.usage } };
+  });
   return { jobId: value.jobId, providerKey };
 }
 
@@ -180,6 +206,11 @@ export async function pollPresenter(providerKey: string, jobId: string) {
 export async function synthesizeVoice(ctx: AICallContext, req: VoiceRequest) {
   const { value, providerKey } = await run("VOICE", { ...ctx, credit: ctx.credit ?? { op: "voice.generate" } }, 120_000, (p) => p.synthesize(req));
   return { audio: value.audio, providerKey };
+}
+
+/** True when a real (non-mock) vendor is configured for the kind — the Reel pipeline plans scenes around it. */
+export async function hasRealProvider(kind: AIKind): Promise<boolean> {
+  return (await loadChain(kind)).some((c) => c.provider.key !== "mock");
 }
 
 /** Which providers are live (non-mock) per kind — shown in admin and used to label "demo mode" in the UI. */

@@ -86,6 +86,31 @@ providers, roles or account state needs `SUPER_ADMIN`.
 `npm run test -w @marketmind/services` (full content lifecycle against a real DB) · `npx tsc --noEmit -p apps/web` ·
 `npx eslint src` in `apps/web`.
 
+## Reels (AI video)
+
+A Reel is several scenes stitched into one 15–60 s vertical video, not a single 8-second clip:
+
+1. **Script** (Claude) is written for the requested length (picker on the Create page: 15 / 30 / 45 / 60 s).
+2. **Voiceover** per scene (ElevenLabs). Each scene is stretched to fit its spoken line.
+3. **Footage** per scene: the owner's videos, the owner's photos (slow push-in), AI clips (Higgsfield or Gemini Omni, image-to-video from the owner's photo) or an AI presenter (HeyGen).
+4. **Composition** (`packages/services/src/content/compose.ts`): ffmpeg + sharp produce 1080×1920 / 30 fps H.264 with burned-in subtitles, headline, logo and loudness-normalised audio, plus a cover JPEG.
+
+Jobs on the video queue: `reel.generate` → `reel.render` (polls every clip) → `reel.compose`.
+
+- **Credits:** AI video credits are charged per AI-generated second and refunded if a clip fails. Owner footage is free.
+- **Without keys:** scenes fall back to photos or brand cards, so the flow always completes.
+
+**Providers.** Set the keys in `.env` or Admin → AI Providers (stored encrypted):
+
+| Kind | Key | Notes |
+|---|---|---|
+| VIDEO | `higgsfield` | Key `KEY_ID:KEY_SECRET`. Model = endpoint path. `config.modelsByPlan` = `{ "basic": "...", "growth": "...", "pro": "..." }`. `config.extraBody` holds extra request fields. |
+| VIDEO | `gemini-omni` | `gemini-omni-1.2-flash`. Renders synchronously, so submit has a 6-minute timeout. |
+| VOICE | `elevenlabs` | `config.voices` = `{ "default": "<id>", "he_male": "<id>" }` |
+| PRESENTER | `heygen` | `config.avatarId` and `config.voices` = `{ "he": "<id>", "en": "<id>", "ar": "<id>" }` |
+
+**Worker requirements:** `ffmpeg` (with libx264) and fonts for Hebrew/Arabic. On Debian/Ubuntu: `apt-get install -y ffmpeg fonts-noto-core fonts-noto-ui-core`. Set `FFMPEG_PATH` if ffmpeg is not on PATH.
+
 ## Renaming the product
 
 Set `NEXT_PUBLIC_BRAND_*` variables (name, domain, colors, logo). No code changes needed.

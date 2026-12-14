@@ -202,6 +202,8 @@ export interface CreateInput {
   mediaIds?: string[];
   scheduledAt?: Date;
   campaignId?: string;
+  /** Reels: requested length in seconds (15 / 30 / 45 / 60). */
+  reelSeconds?: number;
 }
 
 export async function createContent(actor: Actor, input: CreateInput) {
@@ -238,6 +240,7 @@ export async function createContent(actor: Actor, input: CreateInput) {
       businessId: actor.businessId, type: input.type, status: "IDEA", origin: "AI", goal: input.goal ?? "OTHER", topic: input.topic, title: input.topic?.slice(0, 140),
       scheduledAt: input.scheduledAt, campaignId: input.campaignId, createdById: actor.userId,
       versions: { create: { number: 0, caption: input.instructions, createdBy: "USER", createdById: actor.userId, changeSummary: "Brief", media: { create: media } } },
+      ...(input.type === "REEL" ? { reel: { create: { durationSec: Math.min(60, Math.max(15, input.reelSeconds ?? 30)), renderStatus: "QUEUED" } } } : {}),
     },
   });
   const agentRunId = await startGeneration(business.id, item.id, input.type);

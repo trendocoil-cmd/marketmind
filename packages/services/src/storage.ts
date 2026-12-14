@@ -174,10 +174,16 @@ export async function processVideo(_bytes: Uint8Array): Promise<{ compressed?: U
 
 /** Downloads a provider-generated file (temporary URL) so we own a durable copy. */
 export async function downloadToBytes(url: string, maxBytes = 600 * 1024 * 1024): Promise<{ bytes: Uint8Array; mime: string }> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(120_000) });
+  // Provider output only: HTTPS, never internal hosts (SSRF guard).
+  const u = new URL(url);
+  if (u.protocol !== "https:" || /^(localhost$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.|\[)/i.test(u.hostname)) {
+    throw new AppError("STORAGE_FAILED", "Refusing to download from a non-public URL");
+  }
+  const res = await fetch(url, { signal: AbortSignal.timeout(180_000), redirect: "follow" });
   if (!res.ok) throw new AppError("STORAGE_FAILED", `Download failed (${res.status})`);
   const len = Number(res.headers.get("content-length") ?? 0);
   if (len > maxBytes) throw new AppError("UPLOAD_REJECTED", "Remote file too large");
   const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.byteLength > maxBytes) throw new AppError("UPLOAD_REJECTED", "Remote file too large");
   return { bytes, mime: res.headers.get("content-type")?.split(";")[0] ?? "application/octet-stream" };
 }

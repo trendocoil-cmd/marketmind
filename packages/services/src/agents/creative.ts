@@ -121,7 +121,7 @@ export function postCopyFixture(b: BrandBrain, item: Pick<ContentItem, "topic" |
   };
 }
 
-export function reelFixture(b: BrandBrain, item: Pick<ContentItem, "topic" | "goal">, seed: ContentVersion | null, hasUploads: boolean): ReelScript {
+export function reelFixture(b: BrandBrain, item: Pick<ContentItem, "topic" | "goal">, seed: ContentVersion | null, hasUploads: boolean, targetSec = 15): ReelScript {
   const post = postCopyFixture(b, { ...item, type: "REEL" }, seed);
   const src = hasUploads ? "uploaded_video" : "ai_video";
   const s = (he: string, en: string, ar: string) => pick(b.locale, { he, en, ar });
@@ -134,8 +134,9 @@ export function reelFixture(b: BrandBrain, item: Pick<ContentItem, "topic" | "go
   return {
     idea: s(`Reel קצר שמראה את ${item.topic ?? "העסק"} מקרוב`, `A short Reel showing ${item.topic ?? "the business"} up close`, `ريل قصير يُظهر ${item.topic ?? "المشروع"} عن قرب`),
     hook: post.hook,
-    durationSec: scenes.reduce((a, x) => a + x.durationSec, 0),
-    scenes,
+    durationSec: targetSec,
+    // Same four beats, stretched to the requested length.
+    scenes: scenes.map((x) => ({ ...x, durationSec: Math.round((x.durationSec * targetSec) / 15) })),
     voiceoverScript: scenes.map((x) => x.voiceover).join(" "),
     subtitles: scenes.map((x) => x.voiceover),
     musicSuggestion: s("ביט אופטימי וקליל (Upbeat pop, 110 BPM)", "Light upbeat pop, ~110 BPM", "إيقاع خفيف ومتفائل (~110 BPM)"),
@@ -173,19 +174,20 @@ Score the result honestly 0-100 (hook strength, visual potential, CTA clarity, b
   return data;
 }
 
-export async function writeReelScript(b: BrandBrain, item: ContentItem, seed: ContentVersion | null, uploads: { images: number; videos: number }, agentRunId?: string, extraInstruction?: string): Promise<ReelScript> {
+export async function writeReelScript(b: BrandBrain, item: ContentItem, seed: ContentVersion | null, uploads: { images: number; videos: number; targetSec?: number }, agentRunId?: string, extraInstruction?: string): Promise<ReelScript> {
+  const target = uploads.targetSec ?? 30;
   const { data } = await generateJson(
     { businessId: b.business.id, agent: "REEL_CREATOR", operation: "content.reelScript", agentRunId, credit: { op: "text.caption", units: 2 } },
     {
-      system: agentSystemPrompt("Reel Creator", b, "- Reels: hook in the first 1.5 seconds, 15-35 seconds total, subtitles on every line, end with the CTA."),
-      prompt: `Write an Instagram Reel.
+      system: agentSystemPrompt("Reel Creator", b, "- Reels: hook in the first 1.5 seconds, subtitles on every line, end with the CTA. Each scene is one continuous shot of 3-8 seconds; its voiceover must be speakable in that time (about 2.5 words per second)."),
+      prompt: `Write an Instagram Reel of about ${target} seconds in total (scene durations must add up to ${target} ± 3 seconds; that is roughly ${Math.max(3, Math.round(target / 5))} scenes).
 ${itemBrief(item, seed)}
 Available owner media: ${uploads.videos} videos, ${uploads.images} images. Prefer uploaded media ("uploaded_video"/"uploaded_image") when available; use "ai_video" only for scenes that need generated footage; use "presenter" only if the topic needs someone talking to camera.
 ${extraInstruction ? `Owner instruction: ${extraInstruction}` : ""}`,
       schema: ReelScriptSchema,
       schemaName: "reel_script",
     },
-    () => reelFixture(b, item, seed, uploads.videos > 0),
+    () => reelFixture(b, item, seed, uploads.videos > 0, target),
   );
   return data;
 }

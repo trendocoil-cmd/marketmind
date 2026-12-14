@@ -28,6 +28,7 @@ export function CreateForm({ t, goals, uploadLabels, locale, initialType, initia
 }) {
   const [type, setType] = useState<Type>(initialType);
   const [mode, setMode] = useState<"ai" | "manual">("ai");
+  const [reelSeconds, setReelSeconds] = useState<15 | 30 | 45 | 60>(30);
   const [media, setMedia] = useState<UploadedMedia[]>([]);
   const [showLib, setShowLib] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,6 +54,7 @@ export function CreateForm({ t, goals, uploadLabels, locale, initialType, initia
       const r = await createContentAction({
         type, mode, goal: str("goal") as never, topic: str("topic"), instructions: str("instructions"), caption: str("caption"), hashtags: str("hashtags"),
         mediaIds: media.map((m) => m.id), date: str("date"), time: str("time"), campaignId: str("campaignId"),
+        reelSeconds: type === "REEL" && mode === "ai" ? reelSeconds : undefined,
       });
       if (!r.ok) setError(r.error);
       else if (r.data.agentRunId) setResult(r.data);
@@ -113,6 +115,21 @@ export function CreateForm({ t, goals, uploadLabels, locale, initialType, initia
             </div>
           )}
         </div>
+
+        {type === "REEL" && mode === "ai" && (
+          <div className="flex flex-col gap-2">
+            <Label id="reel-length">{t.reelLength}</Label>
+            <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-labelledby="reel-length">
+              {([15, 30, 45, 60] as const).map((n) => (
+                <button key={n} type="button" role="radio" aria-checked={reelSeconds === n} onClick={() => setReelSeconds(n)}
+                  className={cn("h-11 rounded-xl border-2 text-sm font-semibold tabular-nums transition", reelSeconds === n ? "border-brand bg-brand/5 text-brand" : "border-border bg-surface hover:border-brand/40")}>
+                  {fmt(t.reelSeconds, { n })}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-muted">{t.reelLengthHint}</p>
+          </div>
+        )}
 
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="topic">{t.topic}</Label>

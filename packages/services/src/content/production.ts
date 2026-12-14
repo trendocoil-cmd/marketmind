@@ -1,12 +1,16 @@
-import { AppError, assertTransition, canTransition, createLogger, type ContentStatus } from "@marketmind/core";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { AppError, assertTransition, canTransition, createLogger, type ContentStatus, type JobPayloads, type ReelSceneJob } from "@marketmind/core";
 import { prisma, type ContentItem, type ContentVersion, type MediaFile, type Prisma } from "@marketmind/db";
-import { generateImages, pollPresenter, pollVideo, submitPresenter, submitVideo } from "../ai/runtime";
+import { generateImages, hasRealProvider, pollPresenter, pollVideo, submitPresenter, submitVideo, synthesizeVoice } from "../ai/runtime";
 import { loadBrandBrain, type BrandBrain } from "../agents/brand";
 import { aspectFor, reviseContent, writePostCopy, writeReelScript, type PostCopy, type ReelScript } from "../agents/creative";
 import { withAgentRun } from "../agents/run";
-import { assertCanCreate } from "../entitlements";
+import { assertCanCreate, creditCost, getEntitlements, refundCredits } from "../entitlements";
 import { dispatch } from "../jobs/dispatch";
-import { renderBrandCard, saveGenerated, saveUpload } from "../media";
+import { mediaUrl, readMediaBytes, renderBrandCard, saveGenerated, saveUpload } from "../media";
+import { composeReel, extractCover, mediaDuration, toPng, type ComposeScene } from "./compose";
 import { submitForApproval } from "./workflow";
 
 /**
@@ -119,10 +123,38 @@ async function markFailed(contentItemId: string, err: unknown) {
 }
 
 // ───────────── Reels ─────────────
+//
+// Pipeline (all in the video queue):
+//   reel.generate → script (Claude) → voiceover per scene (ElevenLabs) → each scene gets footage:
+//       owner video / owner photo / AI clip (Higgsfield · Gemini Omni, image-to-video from the owner's photo) / AI presenter (HeyGen)
+//   reel.render   → polls every AI clip until all are ready
+//   reel.compose  → ffmpeg stitches scenes + voiceover + subtitles + logo into one 9:16 Reel → WAITING_APPROVAL
+// Without vendor keys (dev / demo) scenes fall back to the owner's photos or branded cards, so the flow always completes.
+
+export const REEL_LENGTHS = [15, 30, 45, 60] as const;
+const DEFAULT_REEL_SEC = 30;
+const SCENE_MIN = 2;
+const SCENE_MAX = 12;
+
+/** Persisted in ContentVersion.script.render so later jobs know what each scene uses. */
+interface RenderScene {
+  source: "uploaded_video" | "uploaded_image" | "ai_video" | "presenter" | "card";
+  durationSec: number;
+  mediaId?: string;
+  voiceMediaId?: string;
+  subtitle: string;
+  headline: string;
+}
+
+function planDurations(script: ReelScript, targetSec: number): number[] {
+  const raw = script.scenes.map((s) => (Number.isFinite(s.durationSec) && s.durationSec > 0 ? s.durationSec : 4));
+  const sum = raw.reduce((a, x) => a + x, 0) || 1;
+  return raw.map((d) => Math.max(SCENE_MIN, Math.min(SCENE_MAX, Math.round(((d * targetSec) / sum) * 10) / 10)));
+}
 
 export async function generateReel(businessId: string, contentItemId: string, agentRunId?: string) {
   return withAgentRun(agentRunId, async (progress) => {
-    const item = await prisma.contentItem.findFirstOrThrow({ where: { id: contentItemId, businessId } });
+    const item = await prisma.contentItem.findFirstOrThrow({ where: { id: contentItemId, businessId }, include: { reel: true } });
     // Idempotent on job retries: content that already moved on is left alone.
     if (item.status !== "GENERATING" && !canTransition(item.status, "GENERATING")) return { skipped: true as const, status: item.status };
     if (item.status === "IDEA") await assertCanCreate(businessId, "REEL");
@@ -135,8 +167,9 @@ export async function generateReel(businessId: string, contentItemId: string, ag
       const seedImages = seed?.media.filter((m) => m.media.kind === "IMAGE").map((m) => m.media) ?? [];
       const videos = [...seedVideos, ...media.videos];
       const images = [...seedImages, ...media.productImages, ...media.businessImages];
+      const targetSec = item.reel?.durationSec && item.reel.durationSec >= 10 ? Math.min(90, item.reel.durationSec) : DEFAULT_REEL_SEC;
       await progress("Writing your Reel script...");
-      const script = await writeReelScript(b, item, seed, { images: images.length, videos: videos.length }, agentRunId);
+      const script = await writeReelScript(b, item, seed, { images: images.length, videos: videos.length, targetSec }, agentRunId);
       const version = await prisma.contentVersion.create({
         data: {
           contentItemId, number: await nextVersionNumber(contentItemId), hook: script.hook, caption: script.caption, cta: script.cta,
@@ -148,12 +181,14 @@ export async function generateReel(businessId: string, contentItemId: string, ag
       await prisma.contentItem.update({ where: { id: contentItemId }, data: { currentVersionId: version.id, ...(await scoreData(script.scores)), title: item.title ?? script.idea.slice(0, 140) } });
       await prisma.reel.upsert({
         where: { contentItemId },
-        create: { contentItemId, durationSec: script.durationSec, musicSuggestion: script.musicSuggestion, hasVoiceover: true, hasSubtitles: true, hasPresenter: script.scenes.some((s) => s.source === "presenter"), renderStatus: "RUNNING" },
-        update: { durationSec: script.durationSec, musicSuggestion: script.musicSuggestion, renderStatus: "RUNNING" },
+        create: { contentItemId, durationSec: targetSec, musicSuggestion: script.musicSuggestion, hasSubtitles: true, hasPresenter: script.scenes.some((s) => s.source === "presenter"), renderStatus: "RUNNING" },
+        update: { musicSuggestion: script.musicSuggestion, renderStatus: "RUNNING" },
       });
 
+      await progress("Recording the voiceover...");
+      const plan = await planScenes(b, item, script, targetSec, videos, images, agentRunId);
       await progress("Creating your Reel...");
-      return await startReelRender(b, item, version, script, videos, images, agentRunId);
+      return await startReelRender(b, item, version, script, plan, images, agentRunId);
     } catch (err) {
       await markFailed(contentItemId, err);
       await prisma.reel.updateMany({ where: { contentItemId }, data: { renderStatus: "FAILED" } });
@@ -162,58 +197,253 @@ export async function generateReel(businessId: string, contentItemId: string, ag
   }, (r) => r as Prisma.InputJsonValue);
 }
 
-async function startReelRender(b: BrandBrain, item: ContentItem, version: ContentVersion, script: ReelScript, videos: MediaFile[], images: MediaFile[], agentRunId?: string) {
-  // Uploaded footage covers the Reel → assemble right away (composition provider), no paid generation needed.
-  const needsPresenter = script.scenes.some((s) => s.source === "presenter");
-  const needsAiVideo = script.scenes.some((s) => s.source === "ai_video") || videos.length === 0;
-  if (!needsAiVideo && !needsPresenter) {
-    await finishReel(b.business.id, item.id, version.id, videos[0]!, images[0] ?? null);
-    return { versionId: version.id, mode: "uploaded" };
+/** Voiceover per scene (sets each scene's real length) + which owner media each scene uses. */
+async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, targetSec: number, videos: MediaFile[], images: MediaFile[], agentRunId?: string): Promise<RenderScene[]> {
+  const durations = planDurations(script, targetSec);
+  const voiceOn = await hasRealProvider("VOICE");
+  const presenterOn = await hasRealProvider("PRESENTER");
+  let v = 0;
+  let im = 0;
+  const out: RenderScene[] = [];
+  for (const [i, s] of script.scenes.entries()) {
+    const scene: RenderScene = { source: s.source, durationSec: durations[i]!, subtitle: s.voiceover, headline: s.overlay };
+    if (s.source === "presenter" && !presenterOn) scene.source = "ai_video";
+    if (scene.source === "uploaded_video") {
+      if (videos.length) scene.mediaId = videos[v++ % videos.length]!.id;
+      else scene.source = images.length ? "uploaded_image" : "ai_video";
+    }
+    if (scene.source === "uploaded_image") {
+      if (images.length) scene.mediaId = images[im++ % images.length]!.id;
+      else scene.source = "ai_video";
+    }
+    // Voiceover (presenter scenes speak for themselves). Scene stretches to fit the spoken line.
+    if (voiceOn && scene.source !== "presenter" && s.voiceover.trim()) {
+      try {
+        const { audio } = await synthesizeVoice({ businessId: b.business.id, agent: "REEL_CREATOR", operation: "reel.voice", agentRunId }, { text: s.voiceover.slice(0, 600), language: b.locale });
+        const file = await saveGenerated(b.business.id, audio, `reel-${item.id}-voice-${i}`, ["reel", "voice"]);
+        scene.voiceMediaId = file.id;
+        const len = await withTempFile(await readMediaBytes(file), ".mp3", (p) => mediaDuration(p));
+        if (len) scene.durationSec = Math.min(SCENE_MAX + 3, Math.max(scene.durationSec, Math.round((len + 0.4) * 10) / 10));
+      } catch (err) {
+        log.warn("reel.voice.failed", { contentItemId: item.id, scene: i, error: (err as Error).message });
+      }
+    }
+    out.push(scene);
   }
-  const aiSeconds = Math.min(30, Math.max(5, script.scenes.filter((s) => s.source === "ai_video").reduce((a, s) => a + s.durationSec, 0) || script.durationSec));
-  const job = needsPresenter
-    ? await submitPresenter({ businessId: b.business.id, agent: "REEL_CREATOR", operation: "reel.presenter", agentRunId }, { script: script.voiceoverScript, language: b.locale, aspectRatio: "9:16" })
-    : await submitVideo(
-        { businessId: b.business.id, agent: "REEL_CREATOR", operation: "reel.video", agentRunId },
-        { mode: images.length ? "image-to-video" : "text-to-video", prompt: `${script.idea}. ${script.scenes.map((s) => s.visual).join(". ")}`, imageUrl: undefined, durationSec: aiSeconds, aspectRatio: "9:16" },
+  return out;
+}
+
+async function withTempFile<T>(bytes: Uint8Array, ext: string, fn: (path: string) => Promise<T>): Promise<T> {
+  const dir = await mkdtemp(join(tmpdir(), "mm-"));
+  try {
+    const p = join(dir, `f${ext}`);
+    await writeFile(p, bytes);
+    return await fn(p);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+async function startReelRender(b: BrandBrain, item: ContentItem, version: ContentVersion, script: ReelScript, plan: RenderScene[], images: MediaFile[], agentRunId?: string) {
+  const businessId = b.business.id;
+  const videoOn = await hasRealProvider("VIDEO");
+  const tier = (await getEntitlements(businessId)).planKey ?? undefined;
+  const jobs: ReelSceneJob[] = [];
+  let im = 0;
+  for (const [i, scene] of plan.entries()) {
+    const ctx = { businessId, agent: "REEL_CREATOR" as const, agentRunId };
+    try {
+      if (scene.source === "presenter") {
+        const job = await submitPresenter({ ...ctx, operation: "reel.presenter" }, { script: script.scenes[i]!.voiceover || script.voiceoverScript, language: b.locale, aspectRatio: "9:16" });
+        jobs.push({ scene: i, kind: "PRESENTER", providerKey: job.providerKey, jobId: job.jobId, charged: { op: "video.presenter", units: 1 } });
+        continue;
+      }
+      if (scene.source !== "ai_video") continue;
+      // Start frame: the owner's real photo when there is one, so the AI animates *their* product / place.
+      const frame = images.length ? images[im++ % images.length]! : null;
+      if (!videoOn) {
+        // Demo / dev: no video vendor → the owner's photo (slow push-in) or a branded card.
+        if (frame) Object.assign(scene, { source: "uploaded_image", mediaId: frame.id });
+        else scene.source = "card";
+        continue;
+      }
+      const seconds = Math.ceil(scene.durationSec);
+      const job = await submitVideo(
+        { ...ctx, operation: "reel.video", credit: { op: "video.second", units: seconds } },
+        {
+          mode: frame ? "image-to-video" : "text-to-video",
+          prompt: `${script.scenes[i]!.visual}. Vertical 9:16 Instagram Reel shot for ${b.business.name}. Realistic, cinematic lighting, smooth camera motion, no text or logos in frame.`,
+          imageUrl: frame ? await mediaUrl(frame, 6 * 3600) : undefined,
+          imageData: frame ? { data: await readMediaBytes(frame), mimeType: frame.mimeType } : undefined,
+          durationSec: seconds,
+          aspectRatio: "9:16",
+          tier,
+        },
       );
-  await prisma.reel.update({ where: { contentItemId: item.id }, data: { renderJobId: job.jobId } });
-  await dispatch(
-    "reel.render",
-    { businessId: b.business.id, contentItemId: item.id, versionId: version.id, providerKey: job.providerKey, providerJobId: job.jobId, kind: needsPresenter ? "PRESENTER" : "VIDEO", startedAt: Date.now() },
-    { delayMs: 4000 },
-  );
-  return { versionId: version.id, mode: "rendering" };
-}
-
-const RENDER_TIMEOUT_MS = 25 * 60_000;
-
-/** reel.render job: polls the provider once; re-enqueues itself while the render is still running. */
-export async function pollReelRender(p: { businessId: string; contentItemId: string; versionId: string; providerKey: string; providerJobId: string; kind: "VIDEO" | "PRESENTER"; startedAt: number }) {
-  const status = p.kind === "PRESENTER" ? await pollPresenter(p.providerKey, p.providerJobId) : await pollVideo(p.providerKey, p.providerJobId);
-  if (status.state === "pending" || status.state === "running") {
-    if (Date.now() - p.startedAt > RENDER_TIMEOUT_MS) throw new AppError("VIDEO_GENERATION_FAILED", "Video render timed out", { retryable: false });
-    await dispatch("reel.render", p, { delayMs: 10_000 });
-    return { state: status.state };
+      jobs.push({ scene: i, kind: "VIDEO", providerKey: job.providerKey, jobId: job.jobId, charged: { op: "video.second", units: seconds } });
+    } catch (err) {
+      // Out of video credits / vendor down → this scene degrades to a still instead of failing the whole Reel.
+      log.warn("reel.scene.submit_failed", { contentItemId: item.id, scene: i, error: (err as Error).message });
+      const frame = images.length ? images[i % images.length]! : null;
+      if (frame) Object.assign(scene, { source: "uploaded_image", mediaId: frame.id });
+      else scene.source = "card";
+    }
   }
-  if (status.state === "failed" || !status.result) throw new AppError("VIDEO_GENERATION_FAILED", status.error ?? "Video provider failed", { retryable: false });
-  const file = await saveGenerated(p.businessId, status.result, `reel-${p.contentItemId}`, ["reel"]);
-  const images = (await brandMedia(p.businessId)).productImages;
-  await finishReel(p.businessId, p.contentItemId, p.versionId, file, images[0] ?? null);
-  return { state: "succeeded" };
+  await prisma.contentVersion.update({ where: { id: version.id }, data: { script: { ...(version.script as Prisma.JsonObject), render: plan as unknown as Prisma.InputJsonValue } } });
+  await prisma.reel.update({
+    where: { contentItemId: item.id },
+    data: { durationSec: Math.round(plan.reduce((a, s) => a + s.durationSec, 0)), hasVoiceover: plan.some((s) => s.voiceMediaId), hasPresenter: plan.some((s) => s.source === "presenter"), renderJobId: jobs.map((j) => j.jobId).join(",").slice(0, 500) || null },
+  });
+  if (jobs.length) {
+    await dispatch("reel.render", { businessId, contentItemId: item.id, versionId: version.id, startedAt: Date.now(), jobs }, { delayMs: 8000 });
+    return { versionId: version.id, mode: "rendering", clips: jobs.length };
+  }
+  await dispatch("reel.compose", { businessId, contentItemId: item.id, versionId: version.id, clips: {} });
+  return { versionId: version.id, mode: "composing" };
 }
 
-/**
- * Composition step: stitches clips + subtitles + logo + music into the final vertical video.
- * Delegated to a composition provider in production (e.g. Shotstack / Creatomate / an ffmpeg worker);
- * the first clip is used as the deliverable until one is connected.
- */
+const RENDER_TIMEOUT_MS = 30 * 60_000;
+
+/** reel.render job: polls each unfinished clip once; re-enqueues itself until every clip is ready (or failed). */
+export async function pollReelRender(p: JobPayloads["reel.render"]) {
+  const jobs = p.jobs.map((j) => ({ ...j }));
+  for (const j of jobs) {
+    if (j.mediaId || j.error) continue;
+    try {
+      const status = j.kind === "PRESENTER" ? await pollPresenter(j.providerKey, j.jobId) : await pollVideo(j.providerKey, j.jobId);
+      if (status.state === "succeeded" && status.result) {
+        j.mediaId = (await saveGenerated(p.businessId, status.result, `reel-${p.contentItemId}-scene-${j.scene}`, ["reel", "clip"])).id;
+      } else if (status.state === "failed") {
+        j.error = (status.error ?? "failed").slice(0, 300);
+        log.warn("reel.clip.failed", { contentItemId: p.contentItemId, scene: j.scene, error: j.error });
+        await refundClip(p.businessId, j);
+      }
+    } catch (err) {
+      log.warn("reel.clip.poll_error", { contentItemId: p.contentItemId, scene: j.scene, error: (err as Error).message });
+    }
+  }
+  const waiting = jobs.filter((j) => !j.mediaId && !j.error);
+  if (waiting.length) {
+    if (Date.now() - p.startedAt > RENDER_TIMEOUT_MS) {
+      for (const j of waiting) {
+        j.error = "timeout";
+        await refundClip(p.businessId, j);
+      }
+    } else {
+      await dispatch("reel.render", { ...p, jobs }, { delayMs: 10_000 });
+      return { state: "running", ready: jobs.length - waiting.length, total: jobs.length };
+    }
+  }
+  if (!jobs.some((j) => j.mediaId) && !(await renderPlan(p.versionId)).some((s) => s.mediaId)) {
+    // Every scene depended on the vendor and all of them failed — nothing worth composing.
+    throw new AppError("VIDEO_GENERATION_FAILED", jobs[0]?.error ?? "Video provider failed", { retryable: false });
+  }
+  const clips = Object.fromEntries(jobs.filter((j) => j.mediaId).map((j) => [String(j.scene), j.mediaId!]));
+  await dispatch("reel.compose", { businessId: p.businessId, contentItemId: p.contentItemId, versionId: p.versionId, clips });
+  return { state: "composing" };
+}
+
+async function refundClip(businessId: string, j: ReelSceneJob) {
+  if (!j.charged) return;
+  await refundCredits(businessId, creditCost(j.charged.op, j.charged.units), `Failed: reel clip ${j.scene}`);
+  j.charged = undefined;
+}
+
+async function renderPlan(versionId: string): Promise<RenderScene[]> {
+  const v = await prisma.contentVersion.findUniqueOrThrow({ where: { id: versionId }, select: { script: true } });
+  return ((v.script as { render?: RenderScene[] } | null)?.render ?? []) as RenderScene[];
+}
+
+/** reel.compose job: downloads every scene's media and renders the final Reel with ffmpeg. */
+export async function composeReelJob(p: JobPayloads["reel.compose"]) {
+  const reel = await prisma.reel.findUnique({ where: { contentItemId: p.contentItemId } });
+  if (reel?.renderStatus === "SUCCEEDED") return { skipped: true };
+  const plan = await renderPlan(p.versionId);
+  const b = await loadBrandBrain(p.businessId);
+  const owned = async (id?: string) => (id ? prisma.mediaFile.findFirst({ where: { id, businessId: p.businessId, deletedAt: null } }) : null);
+  const workDir = await mkdtemp(join(tmpdir(), "reel-"));
+  try {
+    const scenes: ComposeScene[] = [];
+    for (const [i, s] of plan.entries()) {
+      const clip = await owned(p.clips[String(i)]);
+      const media = clip ?? (await owned(s.mediaId));
+      let kind: ComposeScene["kind"] = "image";
+      let path = join(workDir, `scene-${i}.png`);
+      let loaded = false;
+      if (media) {
+        try {
+          const bytes = await readMediaBytes(media);
+          if (media.kind === "VIDEO") {
+            kind = "video";
+            path = join(workDir, `scene-${i}.mp4`);
+            await writeFile(path, bytes);
+          } else await writeFile(path, await toPng(bytes));
+          loaded = true;
+        } catch (err) {
+          log.warn("reel.compose.media_unavailable", { scene: i, error: (err as Error).message });
+        }
+      }
+      if (!loaded) {
+        const colors = b.profile?.brandColors?.length ? b.profile.brandColors : [];
+        await writeFile(path, await renderBrandCard({ headline: s.headline || b.business.name, businessName: b.business.name, colors, aspectRatio: "9:16", rtl: b.locale !== "en" }));
+      }
+      let voicePath: string | undefined;
+      const voice = await owned(s.voiceMediaId);
+      if (voice) {
+        try {
+          voicePath = join(workDir, `voice-${i}.mp3`);
+          await writeFile(voicePath, await readMediaBytes(voice));
+        } catch {
+          voicePath = undefined;
+        }
+      }
+      // A card already shows the headline big → only the subtitle goes on top.
+      scenes.push({ kind, path, durationSec: s.durationSec, clipAudio: s.source === "presenter" && !!clip, subtitle: s.subtitle, headline: loaded ? s.headline : undefined, voicePath });
+    }
+    const logoMedia = (await brandMedia(p.businessId)).logo;
+    let logoPath: string | undefined;
+    if (logoMedia) {
+      try {
+        logoPath = join(workDir, "logo.png");
+        await writeFile(logoPath, await toPng(await readMediaBytes(logoMedia), 340));
+      } catch {
+        logoPath = undefined;
+      }
+    }
+    const outPath = join(workDir, "reel.mp4");
+    let video: MediaFile;
+    let cover: MediaFile | null = null;
+    try {
+      const { durationSec } = await composeReel({ scenes, workDir, outPath, logoPath, rtl: b.locale !== "en", accent: b.profile?.brandColors?.[0] });
+      video = await saveUpload({ businessId: p.businessId, fileName: `reel-${p.contentItemId}.mp4`, declaredMime: "video/mp4", bytes: await readFile(outPath), tags: ["ai", "reel"], source: "GENERATED" });
+      await prisma.mediaFile.update({ where: { id: video.id }, data: { width: 1080, height: 1920, durationSec } });
+      const coverPath = join(workDir, "cover.jpg");
+      await extractCover(outPath, coverPath, Math.min(1.5, durationSec / 2));
+      cover = await saveUpload({ businessId: p.businessId, fileName: `reel-${p.contentItemId}-cover.jpg`, declaredMime: "image/jpeg", bytes: await readFile(coverPath), tags: ["ai", "reel", "cover"], source: "GENERATED" });
+      await prisma.reel.update({ where: { contentItemId: p.contentItemId }, data: { durationSec: Math.round(durationSec) } });
+    } catch (err) {
+      // Worker without ffmpeg: ship the first rendered clip rather than nothing (logged loudly for ops).
+      const first = Object.values(p.clips)[0];
+      const fallback = err instanceof AppError && err.details?.ffmpegMissing && first ? await owned(first) : null;
+      if (!fallback) throw err;
+      log.error("reel.compose.ffmpeg_missing_fallback", { contentItemId: p.contentItemId });
+      video = fallback;
+    }
+    await finishReel(p.businessId, p.contentItemId, p.versionId, video, cover);
+    return { state: "succeeded", mediaId: video.id };
+  } finally {
+    await rm(workDir, { recursive: true, force: true });
+  }
+}
+
 async function finishReel(businessId: string, contentItemId: string, versionId: string, video: MediaFile, cover: MediaFile | null) {
+  await prisma.contentMedia.deleteMany({ where: { versionId } });
   await prisma.contentMedia.createMany({
     data: [{ versionId, mediaId: video.id, role: "main", position: 0 }, ...(cover ? [{ versionId, mediaId: cover.id, role: "cover", position: 1 }] : [])],
   });
   await prisma.reel.update({ where: { contentItemId }, data: { renderStatus: "SUCCEEDED" } });
   await submitForApproval(contentItemId, { fromStatus: "GENERATING" });
+  log.info("reel.ready", { businessId, contentItemId });
 }
 
 export async function onReelRenderFailed(contentItemId: string, err: AppError) {

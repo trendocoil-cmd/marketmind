@@ -44,6 +44,7 @@ export const createContentAction = action(
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     time: z.string().regex(/^\d{2}:\d{2}$/).optional(),
     campaignId: id.optional(),
+    reelSeconds: z.union([z.literal(15), z.literal(30), z.literal(45), z.literal(60)]).optional(),
   }),
   async (d) => {
     const ctx = await businessCtx("content.create");
@@ -52,7 +53,7 @@ export const createContentAction = action(
     const scheduledAt = d.date ? zonedDate(d.date, d.time ?? ctx.business.defaultPostTime, ctx.business.timezone) : undefined;
     const res = await createContent(ctx.actor, {
       type: d.type, mode: d.mode, goal: d.goal, topic: d.topic, instructions: d.instructions, caption: d.caption,
-      hashtags: d.hashtags?.split(/[\s,]+/).map((h) => h.replace(/^#/, "")).filter(Boolean), mediaIds: d.mediaIds, scheduledAt, campaignId: d.campaignId,
+      hashtags: d.hashtags?.split(/[\s,]+/).map((h) => h.replace(/^#/, "")).filter(Boolean), mediaIds: d.mediaIds, scheduledAt, campaignId: d.campaignId, reelSeconds: d.reelSeconds,
     });
     refresh();
     return res;

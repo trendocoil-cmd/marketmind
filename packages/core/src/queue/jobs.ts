@@ -15,6 +15,17 @@ export const QUEUES = {
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
 
+export interface ReelSceneJob {
+  scene: number;
+  kind: "VIDEO" | "PRESENTER";
+  providerKey: string;
+  jobId: string;
+  mediaId?: string;
+  error?: string;
+  /** Credits taken at submit; refunded if the vendor fails this clip. */
+  charged?: { op: "video.second" | "video.presenter"; units: number };
+}
+
 export interface JobPayloads {
   // ai
   "business.research": { businessId: string; agentRunId: string };
@@ -29,7 +40,10 @@ export interface JobPayloads {
   "assistant.reply": { businessId: string; threadId: string; userId: string };
   // video
   "reel.generate": { businessId: string; contentItemId: string; agentRunId?: string };
-  "reel.render": { businessId: string; contentItemId: string; versionId: string; providerKey: string; providerJobId: string; kind: "VIDEO" | "PRESENTER"; startedAt: number };
+  /** Polls every scene clip still rendering at the vendors; when all are done → reel.compose. */
+  "reel.render": { businessId: string; contentItemId: string; versionId: string; startedAt: number; jobs: ReelSceneJob[] };
+  /** Stitches scenes + voiceover + subtitles + logo into the final 9:16 Reel (ffmpeg). `clips`: scene index → media id. */
+  "reel.compose": { businessId: string; contentItemId: string; versionId: string; clips: Record<string, string> };
   // publishing
   "publish.content": { businessId: string; contentItemId: string; publicationId: string };
   // analytics
@@ -64,6 +78,7 @@ export const JOB_QUEUE: Record<JobName, QueueName> = {
   "assistant.reply": QUEUES.ai,
   "reel.generate": QUEUES.video,
   "reel.render": QUEUES.video,
+  "reel.compose": QUEUES.video,
   "publish.content": QUEUES.publish,
   "analytics.fetchContent": QUEUES.analytics,
   "analytics.fetchAccount": QUEUES.analytics,
@@ -81,6 +96,7 @@ export const JOB_QUEUE: Record<JobName, QueueName> = {
 export const RETRY: Partial<Record<JobName, { attempts: number; backoffMs: number }>> = {
   "publish.content": { attempts: 3, backoffMs: 60_000 },
   "reel.render": { attempts: 3, backoffMs: 30_000 }, // each run polls once and re-enqueues itself while the render is in progress
+  "reel.compose": { attempts: 2, backoffMs: 30_000 },
   "notify.deliver": { attempts: 5, backoffMs: 15_000 },
   "billing.renew": { attempts: 3, backoffMs: 6 * 3600_000 },
 };

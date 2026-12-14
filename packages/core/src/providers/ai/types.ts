@@ -87,9 +87,14 @@ export type VideoMode = "text-to-video" | "image-to-video";
 export interface VideoRequest {
   mode: VideoMode;
   prompt: string;
+  /** Public HTTPS URL of the start frame (vendors that fetch media themselves). */
   imageUrl?: string;
+  /** Start frame bytes (vendors that accept inline media). */
+  imageData?: { data: Uint8Array; mimeType: string };
   durationSec: number;
   aspectRatio: "9:16" | "1:1" | "16:9";
+  /** Subscription tier → lets an adapter pick a cheaper / stronger model per plan. */
+  tier?: string;
 }
 
 export interface AsyncJobStatus<T> {
@@ -101,7 +106,9 @@ export interface AsyncJobStatus<T> {
 
 export interface VideoProvider extends ProviderMeta {
   modes: VideoMode[];
-  submit(req: VideoRequest): Promise<{ jobId: string }>;
+  /** Hard limits of the underlying model; the pipeline plans scene lengths within them. */
+  durationRange?: (tier?: string) => { min: number; max: number };
+  submit(req: VideoRequest): Promise<{ jobId: string; usage?: UsageReport }>;
   poll(jobId: string): Promise<AsyncJobStatus<GeneratedFile>>;
 }
 
@@ -129,7 +136,7 @@ export interface PresenterRequest {
 }
 
 export interface PresenterProvider extends ProviderMeta {
-  submit(req: PresenterRequest): Promise<{ jobId: string }>;
+  submit(req: PresenterRequest): Promise<{ jobId: string; usage?: UsageReport }>;
   poll(jobId: string): Promise<AsyncJobStatus<GeneratedFile>>;
 }
 

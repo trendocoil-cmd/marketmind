@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { AppError, type ImageProvider, type ProviderRuntimeConfig, type TextProvider, type VideoProvider, type VoiceProvider, type PresenterProvider } from "@marketmind/core";
+import { AppError, type ImageProvider, type ProviderRuntimeConfig, type TextProvider, type VoiceProvider } from "@marketmind/core";
 import { registerProvider } from "@marketmind/core/providers/ai/registry";
+import { geminiOmniVideo, heygenPresenter, higgsfieldVideo } from "./video-adapters";
 
 /**
  * Real AI vendor adapters. Each one implements a provider interface from @marketmind/core and is
@@ -126,7 +127,7 @@ export function openAiImage(cfg: ProviderRuntimeConfig): ImageProvider {
 // ───────────── Voice: ElevenLabs (HTTP) ─────────────
 
 export function elevenLabsVoice(cfg: ProviderRuntimeConfig): VoiceProvider {
-  const apiKey = cfg.apiKey;
+  const apiKey = cfg.apiKey || process.env.ELEVENLABS_API_KEY;
   const model = cfg.model || "eleven_multilingual_v2";
   const voices = (cfg.config?.voices as Record<string, string> | undefined) ?? {};
   return {
@@ -151,41 +152,6 @@ export function elevenLabsVoice(cfg: ProviderRuntimeConfig): VoiceProvider {
   };
 }
 
-// ───────────── Video / presenter: integration templates ─────────────
-
-/**
- * Placeholder adapters for video vendors (image-to-video, text-to-video, AI presenter).
- * They are registered so the Admin Panel can list them; until the vendor's HTTP calls are filled in
- * they fail fast with AI_NO_PROVIDER and the fallback chain moves to the next provider.
- * Filling one in means implementing submit() + poll() against the vendor's REST API — nothing else changes.
- */
-function pendingVideo(key: string, displayName: string): VideoProvider {
-  return {
-    key,
-    displayName,
-    modes: ["text-to-video", "image-to-video"],
-    async submit() {
-      throw new AppError("AI_NO_PROVIDER", `${displayName} adapter is not connected yet`, { retryable: false });
-    },
-    async poll() {
-      return { state: "failed", error: `${displayName} adapter is not connected yet` };
-    },
-  };
-}
-
-function pendingPresenter(key: string, displayName: string): PresenterProvider {
-  return {
-    key,
-    displayName,
-    async submit() {
-      throw new AppError("AI_NO_PROVIDER", `${displayName} adapter is not connected yet`, { retryable: false });
-    },
-    async poll() {
-      return { state: "failed", error: `${displayName} adapter is not connected yet` };
-    },
-  };
-}
-
 let registered = false;
 
 export function registerAdapters() {
@@ -194,11 +160,9 @@ export function registerAdapters() {
   registerProvider("TEXT", "anthropic", anthropicText);
   registerProvider("IMAGE", "openai-image", openAiImage);
   registerProvider("VOICE", "elevenlabs", elevenLabsVoice);
-  registerProvider("VIDEO", "runway", () => pendingVideo("runway", "Runway"));
-  registerProvider("VIDEO", "kling", () => pendingVideo("kling", "Kling"));
-  registerProvider("VIDEO", "luma", () => pendingVideo("luma", "Luma"));
-  registerProvider("PRESENTER", "heygen", () => pendingPresenter("heygen", "HeyGen"));
-  registerProvider("PRESENTER", "synthesia", () => pendingPresenter("synthesia", "Synthesia"));
+  registerProvider("VIDEO", "higgsfield", higgsfieldVideo);
+  registerProvider("VIDEO", "gemini-omni", geminiOmniVideo);
+  registerProvider("PRESENTER", "heygen", heygenPresenter);
 }
 
 /** Adapters an admin can pick per kind in the Admin Panel. */
@@ -206,13 +170,9 @@ export const ADAPTER_CATALOG = {
   TEXT: [{ key: "anthropic", name: "Anthropic Claude", defaultModel: "claude-opus-5-5", costUnit: "1k_tokens" }],
   IMAGE: [{ key: "openai-image", name: "OpenAI Images", defaultModel: "gpt-image-1", costUnit: "image" }],
   VIDEO: [
-    { key: "runway", name: "Runway (image/text-to-video)", defaultModel: "", costUnit: "second" },
-    { key: "kling", name: "Kling", defaultModel: "", costUnit: "second" },
-    { key: "luma", name: "Luma", defaultModel: "", costUnit: "second" },
+    { key: "higgsfield", name: "Higgsfield — Kling 3.0 / Seedance 2.5 / MiniMax H3 (key = KEY_ID:KEY_SECRET; model = endpoint path)", defaultModel: "/bytedance/seedance-2.5/image-to-video", costUnit: "second" },
+    { key: "gemini-omni", name: "Google Gemini Omni (Gemini API)", defaultModel: "gemini-omni-1.2-flash", costUnit: "second" },
   ],
   VOICE: [{ key: "elevenlabs", name: "ElevenLabs", defaultModel: "eleven_multilingual_v2", costUnit: "1k_chars" }],
-  PRESENTER: [
-    { key: "heygen", name: "HeyGen", defaultModel: "", costUnit: "request" },
-    { key: "synthesia", name: "Synthesia", defaultModel: "", costUnit: "request" },
-  ],
+  PRESENTER: [{ key: "heygen", name: "HeyGen (config: avatarId, voices{he,en,ar})", defaultModel: "", costUnit: "request" }],
 } as const;

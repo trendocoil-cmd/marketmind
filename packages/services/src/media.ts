@@ -79,6 +79,12 @@ export async function mediaUrl(media: Pick<MediaFile, "storageKey">, expiresInSe
   return safeStorage("signedUrl", (s) => s.signedUrl(media.storageKey, expiresInSec));
 }
 
+/** Raw bytes of a library file (stored object, or a remote "ext:" reference). */
+export async function readMediaBytes(media: Pick<MediaFile, "storageKey">): Promise<Uint8Array> {
+  if (media.storageKey.startsWith("ext:")) return (await downloadToBytes(media.storageKey.slice(4).split("#")[0]!)).bytes;
+  return safeStorage("get", (s) => s.get(media.storageKey));
+}
+
 export async function thumbUrl(media: Pick<MediaFile, "storageKey" | "thumbnailKey">): Promise<string> {
   if (media.thumbnailKey) return safeStorage("signedUrl", (s) => s.signedUrl(media.thumbnailKey!, 3600));
   return mediaUrl(media);
