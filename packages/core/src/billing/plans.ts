@@ -71,9 +71,9 @@ export const DEFAULT_PLANS: DefaultPlan[] = [
   {
     key: "basic",
     name: { he: "Basic", en: "Basic", ar: "Basic" },
-    monthlyPrice: 59900,
-    yearlyPrice: 599000,
-    credits: { generation: 150, image: 20, video: 60 },
+    monthlyPrice: 99900,
+    yearlyPrice: 999000,
+    credits: { generation: 150, image: 20, video: 90 }, // 3 Reels × 30 s
     limits: {
       posts_per_month: 6, reels_per_month: 3, stories_per_month: 0, ai_images: 20, ai_videos: 3,
       brand_accounts: 1, social_accounts: 1, team_members: 1, storage_mb: 2048, analytics_level: 0,
@@ -82,7 +82,7 @@ export const DEFAULT_PLANS: DefaultPlan[] = [
     },
     features: [
       f("6 פוסטים בחודש", "6 posts / month", "6 منشورات شهريًا"),
-      f("3 Reels בחודש", "3 Reels / month", "3 ريلز شهريًا"),
+      f("3 Reels בחודש (עד 30 שניות)", "3 Reels / month (up to 30 s)", "3 ريلز شهريًا (حتى 30 ثانية)"),
       f("לוח תוכן חודשי", "Content calendar", "تقويم محتوى شهري"),
       f("תזמון ופרסום לאינסטגרם", "Instagram scheduling", "جدولة النشر على إنستغرام"),
       f("אנליטיקס בסיסי", "Basic analytics", "تحليلات أساسية"),
@@ -91,10 +91,10 @@ export const DEFAULT_PLANS: DefaultPlan[] = [
   {
     key: "growth",
     name: { he: "Growth", en: "Growth", ar: "Growth" },
-    monthlyPrice: 99900,
-    yearlyPrice: 999000,
+    monthlyPrice: 149900,
+    yearlyPrice: 1499000,
     isPopular: true,
-    credits: { generation: 400, image: 50, video: 150 },
+    credits: { generation: 400, image: 50, video: 180 }, // 6 Reels × 30 s
     limits: {
       posts_per_month: 12, reels_per_month: 6, stories_per_month: 0, ai_images: 50, ai_videos: 6,
       brand_accounts: 1, social_accounts: 2, team_members: 3, storage_mb: 10240, analytics_level: 1,
@@ -103,7 +103,7 @@ export const DEFAULT_PLANS: DefaultPlan[] = [
     },
     features: [
       f("12 פוסטים בחודש", "12 posts / month", "12 منشورًا شهريًا"),
-      f("6 Reels בחודש", "6 Reels / month", "6 ريلز شهريًا"),
+      f("6 Reels בחודש (עד 30 שניות)", "6 Reels / month (up to 30 s)", "6 ريلز شهريًا (حتى 30 ثانية)"),
       f("אסטרטגיית AI מתקדמת", "Advanced AI strategy", "استراتيجية ذكاء اصطناعي متقدمة"),
       f("מחקר מתחרים", "Competitor research", "تحليل المنافسين"),
       f("אנליטיקס מתקדם", "Advanced analytics", "تحليلات متقدمة"),
@@ -112,9 +112,9 @@ export const DEFAULT_PLANS: DefaultPlan[] = [
   {
     key: "pro",
     name: { he: "Pro", en: "Pro", ar: "Pro" },
-    monthlyPrice: 149900,
-    yearlyPrice: 1499000,
-    credits: { generation: 1000, image: 120, video: 300 },
+    monthlyPrice: 199900,
+    yearlyPrice: 1999000,
+    credits: { generation: 1000, image: 120, video: 300 }, // 10 Reels × 30 s
     limits: {
       posts_per_month: 16, reels_per_month: 10, stories_per_month: 20, ai_images: 120, ai_videos: 10,
       brand_accounts: 1, social_accounts: 4, team_members: 10, storage_mb: 51200, analytics_level: 2,
@@ -122,7 +122,7 @@ export const DEFAULT_PLANS: DefaultPlan[] = [
       "feature.priority_generation": 1, "feature.stories": 1, "feature.advanced_strategy": 1,
     },
     features: [
-      f("16 פוסטים + 10 Reels בחודש", "16 posts + 10 Reels / month", "16 منشورًا + 10 ريلز شهريًا"),
+      f("16 פוסטים + 10 Reels בחודש (עד 30 שניות)", "16 posts + 10 Reels / month (up to 30 s)", "16 منشورًا + 10 ريلز شهريًا (حتى 30 ثانية)"),
       f("Stories", "Stories", "ستوريز"),
       f("מחקר טרנדים ומתחרים", "Trend & competitor research", "أبحاث الترندات والمنافسين"),
       f("אישור תוכן בוואטסאפ", "WhatsApp approval", "الموافقة عبر واتساب"),
