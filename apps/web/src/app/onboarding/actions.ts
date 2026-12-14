@@ -50,13 +50,14 @@ export const saveBusinessStep = formAction(
     phone: opt(30),
     whatsapp: opt(30),
     website: z.string().trim().max(300).url().optional().or(z.literal("").transform(() => undefined)),
-    languages: z.array(z.enum(LOCALES)).max(3).optional(),
+    // One language for everything the AI writes and says (posts, captions, Reel voiceover and subtitles).
+    contentLanguage: z.enum(LOCALES).optional(),
     products: opt(4000),
     usp: opt(2000),
   }),
   async (d) => {
     const m = await onboardingCtx();
-    const info = { name: d.name, industry: d.category, category: d.category, description: d.description, city: d.city, address: d.address, serviceArea: d.serviceArea, phone: d.phone, whatsapp: d.whatsapp, website: d.website, languages: (d.languages?.length ? d.languages : ["he"]) as Locale[] };
+    const info = { name: d.name, industry: d.category, category: d.category, description: d.description, city: d.city, address: d.address, serviceArea: d.serviceArea, phone: d.phone, whatsapp: d.whatsapp, website: d.website, languages: [d.contentLanguage ?? "he"] as Locale[] };
     let businessId = m.business?.id;
     if (!businessId) {
       const b = await createBusiness(m.user.id, info);

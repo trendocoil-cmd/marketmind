@@ -72,7 +72,7 @@ function TextArea({ label, name, hint, defaultValue, placeholder, rows = 3 }: { 
 }
 
 export interface BusinessDefaults {
-  name?: string; category?: string; description?: string; city?: string; address?: string; serviceArea?: string; phone?: string; whatsapp?: string; website?: string; languages?: string[]; products?: string; usp?: string;
+  name?: string; category?: string; description?: string; city?: string; address?: string; serviceArea?: string; phone?: string; whatsapp?: string; website?: string; languages?: string[]; contentLanguage?: string; products?: string; usp?: string;
 }
 
 export function BusinessStep({ t, d, embedded }: { t: T; embedded?: Embedded; d: BusinessDefaults }) {
@@ -106,7 +106,8 @@ export function BusinessStep({ t, d, embedded }: { t: T; embedded?: Embedded; d:
         </div>
         <div className="flex flex-col gap-2">
           <Label>{t.business.languages}</Label>
-          <ChipGroup name="languages" options={(["he", "ar", "en"] as Locale[]).map((l) => ({ value: l, label: LOCALE_LABELS[l] }))} defaultValue={d.languages?.length ? d.languages : ["he"]} />
+          <ChipGroup name="contentLanguage" multiple={false} options={(["he", "ar", "en"] as Locale[]).map((l) => ({ value: l, label: LOCALE_LABELS[l] }))} defaultValue={[d.contentLanguage ?? d.languages?.[0] ?? "he"]} />
+          <p className="text-xs text-muted">{t.business.languagesHint}</p>
         </div>
         <Footer t={t} step={1} embedded={embedded} />
       </form>

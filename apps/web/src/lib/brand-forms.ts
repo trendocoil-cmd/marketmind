@@ -9,7 +9,7 @@ export function businessDefaults(b: Business | null, p: BusinessProfile | null):
   return {
     name: b?.name, category: b?.category ?? undefined, description: b?.description ?? undefined, city: b?.city ?? undefined,
     address: b?.address ?? undefined, serviceArea: b?.serviceArea ?? undefined, phone: b?.phone ?? undefined, whatsapp: b?.whatsapp ?? undefined,
-    website: b?.website ?? undefined, languages: b?.languages, products: productsToText(p?.products), usp: p?.uniqueSellingPoints.join("\n"),
+    website: b?.website ?? undefined, languages: b?.languages, contentLanguage: p?.contentLanguage ?? b?.languages[0], products: productsToText(p?.products), usp: p?.uniqueSellingPoints.join("\n"),
   };
 }
 
