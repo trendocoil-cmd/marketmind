@@ -4,6 +4,7 @@ import Link from "next/link";
 import { AgentIcon, WhatsAppIcon } from "@/components/icons";
 import { HeroVisual } from "@/components/landing/hero-visual";
 import { Marquee } from "@/components/landing/marquee";
+import { MobileHero } from "@/components/landing/mobile-hero";
 import { BrowserShot, PhoneShot } from "@/components/landing/shots";
 import { Pricing } from "@/components/landing/pricing";
 import { buttonVariants } from "@/components/ui/button";
@@ -38,7 +39,8 @@ export default async function LandingPage() {
       {/* ───── Hero ───── */}
       <section className="relative overflow-hidden">
         <div className="bg-grid absolute inset-0 -z-10 [mask-image:radial-gradient(ellipse_at_top,black_30%,transparent_75%)]" aria-hidden />
-        <div className="mx-auto grid max-w-7xl items-center gap-14 px-4 pb-20 pt-12 sm:px-6 lg:grid-cols-[1.05fr_1fr] lg:pt-20">
+        <MobileHero t={t} locale={locale} className="pb-8 lg:hidden" />
+        <div className="mx-auto hidden max-w-7xl items-center gap-14 px-4 pb-20 pt-12 sm:px-6 lg:grid lg:grid-cols-[1.05fr_1fr] lg:pt-20">
           <div className="flex flex-col items-center gap-6 text-center lg:items-start lg:text-start">
             <span className="inline-flex animate-fade-up items-center gap-2 rounded-full border border-border bg-surface px-3.5 py-1.5 text-xs font-medium shadow-soft sm:text-sm">
               <span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75" /><span className="relative inline-flex size-2 rounded-full bg-emerald-500" /></span>
