@@ -396,6 +396,12 @@ model Business {
   autoNotifyApproval  Boolean   @default(true)
   whatsappApprovals   Boolean   @default(false) // send approval requests over WhatsApp (Pro feature)
   defaultPostTime     String    @default("19:00") // HH:mm, used when the AI schedules content
+  // Reel voice + AI presenter (ids from @marketmind/core VOICE_OPTIONS / PRESENTER_OPTIONS; null = default)
+  speakerGender       String    @default("female") // "female" | "male": who speaks in Reels
+  voiceFemaleId       String?
+  voiceMaleId         String?
+  presenterFemaleId   String?
+  presenterMaleId     String?
   suspendedAt         DateTime?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt

@@ -10,6 +10,7 @@ export default async function SettingsLayout({ children }: LayoutProps<"/app/set
   const tabs = [
     { href: "/app/settings", label: t.tabs.business, show: p.includes("brand.edit") },
     { href: "/app/settings/brand", label: t.tabs.brand, show: p.includes("brand.edit") },
+    { href: "/app/settings/voice", label: t.tabs.voice, show: p.includes("brand.edit") },
     { href: "/app/settings/automation", label: t.tabs.automation, show: p.includes("settings.manage") },
     { href: "/app/settings/notifications", label: t.tabs.notifications, show: true },
     { href: "/app/settings/team", label: t.tabs.team, show: true },

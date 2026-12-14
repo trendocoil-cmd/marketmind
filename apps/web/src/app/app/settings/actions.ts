@@ -1,6 +1,6 @@
 "use server";
 
-import { AppError } from "@marketmind/core";
+import { AppError, PRESENTER_OPTIONS, VOICE_OPTIONS } from "@marketmind/core";
 import { prisma, type NotificationType } from "@marketmind/db";
 import { audit } from "@marketmind/services/audit";
 import { changePassword, deleteAccount, deleteAllSessions, deleteBusinessData, inviteMember } from "@marketmind/services/auth";
@@ -38,6 +38,26 @@ export const saveAutomationAction = formAction(
     await prisma.business.update({ where: { id: ctx.business.id }, data: d });
     await audit({ action: "business.automation_updated", actorId: ctx.user.id, businessId: ctx.business.id, metadata: d });
     revalidatePath("/app", "layout");
+  },
+);
+
+/** Only ids from the curated catalog, and only of the matching gender, can be stored. */
+const optionId = (list: readonly { id: string; gender: string }[], gender: "female" | "male") =>
+  z.string().refine((id) => list.some((o) => o.id === id && o.gender === gender));
+
+export const saveSpeakerAction = formAction(
+  z.object({
+    speakerGender: z.enum(["female", "male"]),
+    voiceFemaleId: optionId(VOICE_OPTIONS, "female"),
+    voiceMaleId: optionId(VOICE_OPTIONS, "male"),
+    presenterFemaleId: optionId(PRESENTER_OPTIONS, "female"),
+    presenterMaleId: optionId(PRESENTER_OPTIONS, "male"),
+  }),
+  async (d) => {
+    const ctx = await businessCtx("brand.edit");
+    await prisma.business.update({ where: { id: ctx.business.id }, data: d });
+    await audit({ action: "business.speaker_updated", actorId: ctx.user.id, businessId: ctx.business.id, metadata: d });
+    revalidatePath("/app/settings/voice");
   },
 );
 

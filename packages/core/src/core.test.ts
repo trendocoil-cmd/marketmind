@@ -39,3 +39,21 @@ test("AI fallback moves to the next provider", async () => {
   assert.equal(used.provider.key, "mock");
   assert.match(value.text, /hi/);
 });
+
+test("resolveSpeaker: defaults, valid picks, and stale or cross-gender ids fall back", async () => {
+  const { resolveSpeaker, VOICE_OPTIONS, PRESENTER_OPTIONS } = await import("./config/voices");
+  const defF = resolveSpeaker({});
+  assert.equal(defF.gender, "female");
+  assert.equal(defF.voiceId, VOICE_OPTIONS.find((v) => v.gender === "female")!.id);
+  assert.equal(defF.presenterId, PRESENTER_OPTIONS.find((p) => p.gender === "female")!.id);
+
+  const shani = VOICE_OPTIONS.find((v) => v.name === "Shani")!.id;
+  const landon = PRESENTER_OPTIONS.find((p) => p.name === "Landon")!.id;
+  assert.equal(resolveSpeaker({ voiceFemaleId: shani }).voiceId, shani);
+  assert.equal(resolveSpeaker({ speakerGender: "male", presenterMaleId: landon }).presenterId, landon);
+
+  // A male presenter stored in the female slot (or a removed id) never leaks through.
+  assert.notEqual(resolveSpeaker({ presenterFemaleId: landon }).presenterId, landon);
+  assert.equal(resolveSpeaker({ voiceFemaleId: "gone" }).voiceId, defF.voiceId);
+  assert.equal(resolveSpeaker({ speakerGender: "robot" }).gender, "female");
+});

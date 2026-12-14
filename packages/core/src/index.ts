@@ -1,5 +1,6 @@
 export * from "./config/brand";
 export * from "./config/agents";
+export * from "./config/voices";
 export * from "./errors";
 export * from "./logger";
 export * from "./content-status";

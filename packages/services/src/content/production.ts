@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AppError, assertTransition, canTransition, createLogger, type ContentStatus, type JobPayloads, type ReelSceneJob } from "@marketmind/core";
+import { AppError, assertTransition, canTransition, createLogger, resolveSpeaker, type ContentStatus, type JobPayloads, type ReelSceneJob } from "@marketmind/core";
 import { prisma, type ContentItem, type ContentVersion, type MediaFile, type Prisma } from "@marketmind/db";
 import { generateImages, hasRealProvider, pollPresenter, pollVideo, submitPresenter, submitVideo, synthesizeVoice } from "../ai/runtime";
 import { loadBrandBrain, type BrandBrain } from "../agents/brand";
@@ -204,6 +204,7 @@ async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, 
   const durations = planDurations(script, targetSec);
   const voiceOn = await hasRealProvider("VOICE");
   const presenterOn = await hasRealProvider("PRESENTER");
+  const speaker = resolveSpeaker(b.business);
   let v = 0;
   let im = 0;
   const out: RenderScene[] = [];
@@ -222,7 +223,7 @@ async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, 
     // voice as narration for the avatar to lip-sync, so the brand sounds the same with or without a presenter.
     if (voiceOn && s.voiceover.trim()) {
       try {
-        const { audio } = await synthesizeVoice({ businessId: b.business.id, agent: "REEL_CREATOR", operation: "reel.voice", agentRunId }, { text: s.voiceover.slice(0, 600), language: b.locale });
+        const { audio } = await synthesizeVoice({ businessId: b.business.id, agent: "REEL_CREATOR", operation: "reel.voice", agentRunId }, { text: s.voiceover.slice(0, 600), language: b.locale, voiceId: speaker.voiceId, gender: speaker.gender });
         const file = await saveGenerated(b.business.id, audio, `reel-${item.id}-voice-${i}`, ["reel", "voice"]);
         if (scene.source === "presenter") scene.presenterAudioMediaId = file.id;
         else scene.voiceMediaId = file.id;
@@ -260,7 +261,7 @@ async function startReelRender(b: BrandBrain, item: ContentItem, version: Conten
       if (scene.source === "presenter") {
         const narration = scene.presenterAudioMediaId ? await prisma.mediaFile.findFirst({ where: { id: scene.presenterAudioMediaId, businessId } }) : null;
         const audio = narration ? { data: await readMediaBytes(narration), mimeType: narration.mimeType } : undefined;
-        const job = await submitPresenter({ ...ctx, operation: "reel.presenter" }, { script: script.scenes[i]!.voiceover || script.voiceoverScript, language: b.locale, aspectRatio: "9:16", audio });
+        const job = await submitPresenter({ ...ctx, operation: "reel.presenter" }, { script: script.scenes[i]!.voiceover || script.voiceoverScript, language: b.locale, aspectRatio: "9:16", audio, avatarId: resolveSpeaker(b.business).presenterId });
         jobs.push({ scene: i, kind: "PRESENTER", providerKey: job.providerKey, jobId: job.jobId, charged: { op: "video.presenter", units: 1 } });
         continue;
       }

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { AppError, type AsyncJobStatus, type GeneratedFile, type PresenterProvider, type ProviderRuntimeConfig, type VideoProvider } from "@marketmind/core";
+import { AppError, PRESENTER_OPTIONS, type AsyncJobStatus, type GeneratedFile, type PresenterProvider, type ProviderRuntimeConfig, type VideoProvider } from "@marketmind/core";
 
 /**
  * Video vendors:
@@ -196,23 +196,12 @@ export function geminiOmniVideo(cfg: ProviderRuntimeConfig): VideoProvider {
 
 const HEYGEN_BASE = "https://api.heygen.com/v3";
 
-// Stock presenters (Avatar 6 "looks", portrait framing) offered to businesses; the first of each is the default.
-export const HEYGEN_PRESENTERS = {
-  female: [
-    { id: "e692d852ad954ab1921abe69f5b0969e", name: "Mabel" },
-    { id: "e743e1875f3846b5bc858eb02cb4fb57", name: "Reem" },
-  ],
-  male: [
-    { id: "f38ecd53efa64ba28106d4e6067dc395", name: "Gareth" },
-    { id: "0820f36ea67d4c1c8b2351107340ee3d", name: "Landon" },
-  ],
-} as const;
-
 const HEYGEN_AUDIO_EXT: Record<string, string> = { "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/wav": "wav", "audio/x-wav": "wav", "audio/mp4": "m4a" };
 
 export function heygenPresenter(cfg: ProviderRuntimeConfig): PresenterProvider {
   const apiKey = cfg.apiKey;
-  const avatarId = (cfg.config?.avatarId as string | undefined) || HEYGEN_PRESENTERS.female[0].id;
+  // Stock presenters a business can pick live in @marketmind/core PRESENTER_OPTIONS; the first is the default.
+  const avatarId = (cfg.config?.avatarId as string | undefined) || PRESENTER_OPTIONS[0]!.id;
   const voices = (cfg.config?.voices as Record<string, string | undefined> | undefined) ?? {};
   // Avatar 6 Turbo: $0.05/s at 1080p, the newest engine the stock looks support.
   const engine = (cfg.config?.engine as string | undefined) || "heygen-avatar-6-turbo";
