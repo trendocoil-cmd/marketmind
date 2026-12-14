@@ -7,12 +7,15 @@ import { Banner, VerifyEmailBanner } from "@/components/shell/banner";
 import { Sidebar } from "@/components/shell/sidebar";
 import { Topbar } from "@/components/shell/topbar";
 import { fmt } from "@/i18n/messages/define";
-import { getMessages } from "@/i18n/server";
+import { getLocale, getMessages } from "@/i18n/server";
 import { isPlatformAdmin, requireBusiness } from "@/lib/session";
 
 export default async function AppLayout({ children }: LayoutProps<"/app">) {
   const ctx = await requireBusiness();
   const t = await getMessages("app");
+  // Keep the account's language in step with the interface (used to pre-translate AI plans and reports).
+  const uiLocale = await getLocale();
+  if (ctx.user.locale !== uiLocale) await prisma.user.update({ where: { id: ctx.user.id }, data: { locale: uiLocale } }).catch(() => undefined);
   const [ent, credits, notifications, unread, igIssue, logo, profile] = await Promise.all([
     getEntitlements(ctx.business.id),
     getCreditBalances(ctx.business.id),

@@ -1,3 +1,4 @@
+import { localize } from "@marketmind/services/localize";
 import { prisma } from "@marketmind/db";
 import { analyticsSummary } from "@marketmind/services/analytics";
 import { currentMonth } from "@marketmind/services/agents/planning";
@@ -32,10 +33,16 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/app/an
   const [m, dict] = await Promise.all([getMessages("growth", locale), getDictionary(locale)]);
   const t = m.analytics;
   const b = ctx.business;
-  const [s, reports] = await Promise.all([
+  const [rawSummary, rawReports] = await Promise.all([
     analyticsSummary(b.id, days),
     prisma.monthlyReport.findMany({ where: { businessId: b.id }, orderBy: { month: "desc" }, take: 12, select: { month: true, summary: true } }),
   ]);
+  // AI-written insights and report summaries, shown in the interface language.
+  const [insightsText, reports] = await Promise.all([
+    localize(b.id, rawSummary.insights.map((i) => ({ title: i.title, detail: i.detail })), locale),
+    localize(b.id, rawReports, locale),
+  ]);
+  const s = { ...rawSummary, insights: rawSummary.insights.map((i, n) => ({ ...i, ...insightsText[n] })) };
   const lastMonth = prevMonth(currentMonth(b.timezone));
   const monthName = (mm: string) => new Intl.DateTimeFormat(intlLocale(locale), { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${mm}-01T00:00:00Z`));
 

@@ -147,7 +147,7 @@ export async function generateText(ctx: AICallContext, req: { system?: string; m
  */
 export async function generateJson<S extends z.ZodType>(
   ctx: AICallContext,
-  req: { system: string; prompt: string; schema: S; schemaName: string; maxTokens?: number; history?: ChatMessage[]; web?: TextRequest["web"]; images?: TextRequest["images"]; timeoutMs?: number },
+  req: { system: string; prompt: string; schema: S; schemaName: string; maxTokens?: number; history?: ChatMessage[]; web?: TextRequest["web"]; images?: TextRequest["images"]; effort?: TextRequest["effort"]; timeoutMs?: number },
   fixture: () => z.infer<S>,
 ): Promise<{ data: z.infer<S>; providerKey: string }> {
   const jsonSchema = strictJsonSchema(z.toJSONSchema(req.schema, { target: "draft-7" }) as Record<string, unknown>);
@@ -159,6 +159,7 @@ export async function generateJson<S extends z.ZodType>(
       jsonSchema: { name: req.schemaName, schema: jsonSchema },
       web: req.web,
       images: req.images,
+      effort: req.effort,
     }),
   );
   if (providerKey === "mock") return { data: fixture(), providerKey };

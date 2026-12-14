@@ -1295,3 +1295,15 @@ model AppSetting {
   value     Json
   updatedAt DateTime @updatedAt
 }
+
+/// AI text shown to the owner (strategy, research, reports, insights) translated into their UI language.
+/// Keyed by a hash of target language + source JSON, so an edited source simply misses and re-translates.
+model TranslationCache {
+  id         String   @id // sha256(locale + source json)
+  businessId String
+  locale     Locale
+  value      Json
+  createdAt  DateTime @default(now())
+
+  @@index([businessId])
+}

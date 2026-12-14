@@ -45,6 +45,16 @@ export async function loadBrandBrain(businessId: string): Promise<BrandBrain> {
   };
 }
 
+/** Onboarding stores category *keys*; the model should read words ("other" means: infer it from the description). */
+const CATEGORY_LABEL: Record<string, string> = {
+  cafe: "Café / restaurant", beauty: "Beauty & care", clinic: "Clinic / health", fitness: "Fitness & sports", retail: "Shop / retail",
+  ecommerce: "Online store", realestate: "Real estate", consulting: "Consulting / coaching", services: "Service provider", education: "Education", events: "Events",
+};
+function categoryLabel(v: string | null | undefined) {
+  if (!v || v === "other") return "";
+  return CATEGORY_LABEL[v] ?? v;
+}
+
 export const BRAND_MIN_DESCRIPTION = 20;
 
 /**
@@ -89,7 +99,7 @@ export function brandContext(b: BrandBrain): string {
     : "";
   return [
     `# BRAND BRAIN — ${biz.name}`,
-    line("Industry / category", [biz.industry, biz.category].filter(Boolean).join(" / ")),
+    line("Industry / category", [...new Set([biz.industry, biz.category].map(categoryLabel).filter(Boolean))].join(" / ")),
     line("Description", biz.description),
     line("Location", [biz.city, biz.country].filter(Boolean).join(", ")),
     line("Service area", biz.serviceArea),

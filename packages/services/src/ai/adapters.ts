@@ -62,7 +62,7 @@ export function anthropicText(cfg: ProviderRuntimeConfig): TextProvider {
             messages,
             ...(tools ? { tools } : {}),
             output_config: {
-              effort,
+              effort: req.effort ?? effort,
               ...(req.jsonSchema ? { format: { type: "json_schema" as const, schema: req.jsonSchema.schema } } : {}),
             },
             // On a safety decline the API re-runs the request on a fallback model inside the same call.

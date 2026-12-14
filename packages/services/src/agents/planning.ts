@@ -5,6 +5,7 @@ import { featureEnabled, getEntitlements, limitOf } from "../entitlements";
 import { occasionsBetween } from "../occasions";
 import { daysInMonth, monthKey, monthRange, zonedDate } from "../time";
 import { agentSystemPrompt, assertBrandReady, loadBrandBrain, pick, seeded, type BrandBrain } from "./brand";
+import { prewarmTranslations } from "../localize";
 import { withAgentRun } from "./run";
 
 /**
@@ -90,7 +91,7 @@ function insightsFixture(b: BrandBrain): BusinessInsights {
   const n = names(b);
   return pick(b.locale, {
     he: {
-      summary: `${n.name} הוא עסק בתחום ${n.industry || "השירותים"} ב${n.city}. החוזקה המרכזית היא היחס האישי והאיכות של ${n.product}. ברשתות יש הזדמנות גדולה להראות את האנשים שמאחורי העסק ולהפוך לקוחות מרוצים לשגרירים.`,
+      summary: `${n.name} הוא עסק בתחום ${n.industry && n.industry !== "other" ? n.industry : "השירותים"} ב${n.city}. החוזקה המרכזית היא היחס האישי והאיכות של ${n.product}. ברשתות יש הזדמנות גדולה להראות את האנשים שמאחורי העסק ולהפוך לקוחות מרוצים לשגרירים.`,
       audiencePersona: "לקוחות מקומיים בגילאי 25-45 שמחפשים איכות ושירות אישי, גוללים באינסטגרם בערב ומגיבים לתוכן אותנטי.",
       uniqueSellingPoints: b.profile?.uniqueSellingPoints.length ? b.profile.uniqueSellingPoints : ["שירות אישי", "איכות ללא פשרות", "עסק מקומי שמכיר את הלקוחות"],
       contentAngles: [`איך מכינים את ${n.product} — מאחורי הקלעים`, "3 טעויות שלקוחות עושים (ואיך להימנע)", "לקוח מספר: לפני ואחרי", "הכירו את הצוות", `למה ${n.city} אוהבת אותנו`, "שאלות ותשובות מהירות", "טיפ שבועי מקצועי"],
@@ -278,6 +279,7 @@ Return business insights the rest of the team will rely on. Be specific to THIS 
       create: { businessId, aiInsights: data as Prisma.InputJsonValue, aiSummary: data.summary, lastResearchedAt: new Date() },
       update: { aiInsights: data as Prisma.InputJsonValue, aiSummary: data.summary, lastResearchedAt: new Date() },
     });
+    await prewarmTranslations(businessId, { research: true });
     return data;
   }, (d) => d as Prisma.InputJsonValue);
 }
@@ -388,6 +390,7 @@ Content mix percentages must sum to 100. Pillar shares must sum to 100.`,
         promotions: data.promotions, postingPlan: { ...data.postingPlan, kpis: data.kpis },
       },
     });
+    await prewarmTranslations(businessId, { strategyId: strategy.id });
     // Holidays & occasions on the calendar, flagged as AI campaign suggestions.
     for (const o of occasions) {
       const date = new Date(`${o.date}T09:00:00Z`);

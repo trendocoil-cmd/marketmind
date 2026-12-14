@@ -1,3 +1,4 @@
+import { localize } from "@marketmind/services/localize";
 import { AGENTS } from "@marketmind/core";
 import { prisma } from "@marketmind/db";
 import { currentMonth } from "@marketmind/services/agents/planning";
@@ -57,7 +58,7 @@ export default async function DashboardPage() {
   if (!conn) tips.push({ text: t.dashboard.tips.connect, href: "/app/social", icon: Send });
   if (count("WAITING_APPROVAL") > 0) tips.push({ text: fmt(t.dashboard.tips.approve, { count: count("WAITING_APPROVAL") }), href: "/app/posts?status=WAITING_APPROVAL", icon: CheckCircle2 });
   if (!strategy) tips.push({ text: t.dashboard.tips.plan, href: "/app/team", icon: Sparkles });
-  if (insight) tips.push({ text: fmt(t.dashboard.tips.insight, { text: insight.title }), href: "/app/analytics", icon: Lightbulb });
+  if (insight) tips.push({ text: fmt(t.dashboard.tips.insight, { text: await localize(b.id, insight.title, locale) }), href: "/app/analytics", icon: Lightbulb });
   if (assets < 3) tips.push({ text: t.dashboard.tips.assets, href: "/app/media", icon: ImagePlus });
   if (tips.length < 3) tips.push({ text: t.dashboard.tips.reels, href: "/app/create?type=REEL", icon: Clapperboard });
 

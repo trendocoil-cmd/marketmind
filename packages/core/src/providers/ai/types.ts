@@ -38,6 +38,8 @@ export interface TextRequest {
   web?: { maxSearches: number; maxFetches: number };
   /** Images shown to the model with the last user message (e.g. the business logo). */
   images?: { data: Uint8Array; mimeType: string }[];
+  /** Reasoning depth for this call (e.g. "low" for plain translation); defaults to the provider's setting. */
+  effort?: "low" | "medium" | "high";
   signal?: AbortSignal;
 }
 

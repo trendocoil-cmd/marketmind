@@ -1,3 +1,4 @@
+import { prewarmTranslations } from "./localize";
 import { z } from "zod";
 import { AppError, createLogger } from "@marketmind/core";
 import { prisma, type ContentType, type InsightScope, type Locale, type Prisma } from "@marketmind/db";
@@ -403,6 +404,7 @@ Give recommendations and a concrete focus for ${nextMonthKey(month)}.`,
       nextMonthPlan: { focus: data.nextMonthFocus, contentMixChange: data.contentMixChange } as Prisma.InputJsonValue,
     },
   });
+  await prewarmTranslations(businessId, { reportMonth: month });
   await notify({ businessId, type: "MONTHLY_REPORT_READY", audience: "owners", link: `/app/analytics/reports/${month}`, vars: { month } });
   log.info("report.generated", { businessId, month });
   return report;

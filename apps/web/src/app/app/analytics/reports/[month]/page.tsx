@@ -1,3 +1,4 @@
+import { localize, reportView } from "@marketmind/services/localize";
 import { prisma } from "@marketmind/db";
 import { ArrowRight, Printer } from "lucide-react";
 import type { Metadata } from "next";
@@ -32,9 +33,11 @@ export default async function ReportPage({ params }: PageProps<"/app/analytics/r
   if (!/^\d{4}-\d{2}$/.test(month)) notFound();
   const ctx = await requireBusiness();
   if (!ctx.permissions.includes("analytics.view")) redirect("/app");
-  const report = await prisma.monthlyReport.findUnique({ where: { businessId_month: { businessId: ctx.business.id, month } } });
-  if (!report) notFound();
+  const raw = await prisma.monthlyReport.findUnique({ where: { businessId_month: { businessId: ctx.business.id, month } } });
+  if (!raw) notFound();
   const locale = await getLocale();
+  // Narrative parts in the interface language (best-content rows are real posts and stay as published).
+  const report = { ...raw, ...(await localize(ctx.business.id, reportView(raw), locale)) };
   const [m, a, dict] = await Promise.all([getMessages("growth", locale).then((x) => x.report), getMessages("growth", locale).then((x) => x.analytics), getDictionary(locale)]);
   const metrics = (report.metrics ?? {}) as Partial<Metrics>;
   const rec = (report.recommendations ?? {}) as Rec;

@@ -2,6 +2,7 @@ import { AGENTS } from "@marketmind/core";
 import { prisma } from "@marketmind/db";
 import { currentMonth } from "@marketmind/services/agents/planning";
 import { getEntitlements } from "@marketmind/services/entitlements";
+import { localize, researchView, strategyView } from "@marketmind/services/localize";
 import { Lock } from "lucide-react";
 import type { Metadata } from "next";
 import { AgentIcon } from "@/components/icons";
@@ -29,7 +30,7 @@ export default async function TeamPage({ searchParams }: PageProps<"/app/team">)
   const t = await getMessages("app", locale);
   const b = ctx.business;
   const month = currentMonth(b.timezone);
-  const [runs, counts, ent, strategy, profile, activeRun] = await Promise.all([
+  const [runs, counts, ent, rawStrategy, rawProfile, activeRun] = await Promise.all([
     prisma.agentRun.findMany({ where: { businessId: b.id }, orderBy: { createdAt: "desc" }, distinct: ["agent"], select: { agent: true, status: true, createdAt: true, progressMsg: true } }),
     prisma.agentRun.groupBy({ by: ["agent"], where: { businessId: b.id }, _count: true }),
     getEntitlements(b.id),
@@ -37,6 +38,13 @@ export default async function TeamPage({ searchParams }: PageProps<"/app/team">)
     prisma.businessProfile.findUnique({ where: { businessId: b.id }, select: { aiSummary: true, aiInsights: true, lastResearchedAt: true } }),
     typeof sp.run === "string" ? prisma.agentRun.findFirst({ where: { id: sp.run, businessId: b.id, status: { in: ["QUEUED", "RUNNING"] } }, select: { id: true } }) : null,
   ]);
+  // The agents write in the content language; the owner reads the plan and research in the interface language.
+  const [strategyText, research] = await Promise.all([
+    rawStrategy ? localize(b.id, strategyView(rawStrategy), locale) : null,
+    rawProfile ? localize(b.id, researchView(rawProfile), locale) : null,
+  ]);
+  const strategy = rawStrategy && { ...rawStrategy, ...strategyText };
+  const profile = rawProfile && { ...rawProfile, ...research };
   const canPlan = ctx.permissions.includes("content.create");
   const insights = profile?.aiInsights as { uniqueSellingPoints?: string[]; opportunities?: string[]; contentAngles?: string[]; seasonality?: string[]; audiencePersona?: string } | null;
 

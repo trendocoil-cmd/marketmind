@@ -282,7 +282,7 @@ export async function runBrandAutofill(businessId: string, agentRunId?: string) 
     await progress("Researching your business online...");
     const products = Array.isArray(profile?.products) ? (profile.products as { name?: string; description?: string }[]).map((x) => [x.name, x.description].filter(Boolean).join(" — ")).filter(Boolean) : [];
     const facts = {
-      name: business.name, category: business.category, description: business.description, city: business.city, serviceArea: business.serviceArea,
+      name: business.name, category: business.category === "other" ? null : business.category, description: business.description, city: business.city, serviceArea: business.serviceArea,
       country: business.country, website: site?.url ?? business.website, products: products.slice(0, 20),
       ownerUsps: profile?.uniqueSellingPoints ?? [],
     };
