@@ -87,11 +87,12 @@ export function anthropicText(cfg: ProviderRuntimeConfig): TextProvider {
 
 // ───────────── Image: OpenAI Images API (HTTP) ─────────────
 
-const OPENAI_SIZES = { "1:1": "1024x1024", "4:5": "1024x1536", "9:16": "1024x1536", "16:9": "1536x1024" } as const;
+// gpt-image-2 takes any size whose sides are multiples of 16, so each ratio is exact (4:5 used to come back as 2:3).
+const OPENAI_SIZES = { "1:1": "1024x1024", "4:5": "1024x1280", "9:16": "1008x1792", "16:9": "1792x1008" } as const;
 
 export function openAiImage(cfg: ProviderRuntimeConfig): ImageProvider {
   const apiKey = cfg.apiKey || process.env.OPENAI_API_KEY;
-  const model = cfg.model || "gpt-image-1";
+  const model = cfg.model || "gpt-image-2";
   return {
     key: "openai-image",
     displayName: "OpenAI Images",
@@ -102,12 +103,14 @@ export function openAiImage(cfg: ProviderRuntimeConfig): ImageProvider {
         req.style ? `Visual style: ${req.style}.` : "",
         req.brandColors?.length ? `Use the brand color palette ${req.brandColors.join(", ")}.` : "",
         req.negativePrompt ? `Avoid: ${req.negativePrompt}.` : "",
-        "No misspelled text. Social-media ready, high quality.",
+        // Unasked-for text came back as invented English brand names; our own overlays add the real text and logo.
+        "Do not add any text, letters, logos, labels or signage unless the prompt explicitly asks for them.",
+        "Social-media ready, high quality.",
       ].filter(Boolean).join(" ");
       const res = await fetch("https://api.openai.com/v1/images/generations", {
         method: "POST",
         headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-        body: JSON.stringify({ model, prompt, size: OPENAI_SIZES[req.aspectRatio], n: req.count ?? 1 }),
+        body: JSON.stringify({ model, prompt, size: OPENAI_SIZES[req.aspectRatio], n: req.count ?? 1, output_format: "jpeg" }),
         signal: req.signal ?? AbortSignal.timeout(180_000),
       });
       if (!res.ok) throw new AppError("AI_PROVIDER_ERROR", `OpenAI images ${res.status}: ${(await res.text()).slice(0, 300)}`);
@@ -116,7 +119,7 @@ export function openAiImage(cfg: ProviderRuntimeConfig): ImageProvider {
         images: body.data.map((d) => ({
           data: d.b64_json ? new Uint8Array(Buffer.from(d.b64_json, "base64")) : undefined,
           url: d.url,
-          mimeType: "image/png",
+          mimeType: "image/jpeg",
         })),
         usage: { units: body.data.length, model },
       };
@@ -177,7 +180,7 @@ export function registerAdapters() {
 /** Adapters an admin can pick per kind in the Admin Panel. */
 export const ADAPTER_CATALOG = {
   TEXT: [{ key: "anthropic", name: "Anthropic Claude", defaultModel: "claude-opus-5-5", costUnit: "1k_tokens" }],
-  IMAGE: [{ key: "openai-image", name: "OpenAI Images", defaultModel: "gpt-image-1", costUnit: "image" }],
+  IMAGE: [{ key: "openai-image", name: "OpenAI Images", defaultModel: "gpt-image-2", costUnit: "image" }],
   VIDEO: [
     { key: "higgsfield", name: "Higgsfield — Kling 3.0 / Seedance 2.5 / MiniMax H3 (key = KEY_ID:KEY_SECRET; model = endpoint path)", defaultModel: "/bytedance/seedance-2.5/image-to-video", costUnit: "second" },
     { key: "gemini-omni", name: "Google Gemini Omni (Gemini API)", defaultModel: "gemini-omni-1.2-flash", costUnit: "second" },
