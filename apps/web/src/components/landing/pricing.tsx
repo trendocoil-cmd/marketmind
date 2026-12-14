@@ -3,6 +3,7 @@
 import { Check, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { Rail } from "@/components/landing/rail";
 import { buttonVariants } from "@/components/ui/button";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/messages";
@@ -42,19 +43,19 @@ export function Pricing({ plans, t, locale, trialDays, ctaHref = "/signup" }: { 
           ))}
         </div>
       )}
-      <div className="grid w-full max-w-6xl gap-6 md:grid-cols-3">
+      <Rail label={t.title} className="w-full max-w-6xl" grid="md:grid-cols-3 md:gap-6" itemClassName="pt-4">
         {plans.map((p) => {
           const price = yearly && p.yearlyPrice ? p.yearlyPrice : p.monthlyPrice;
           return (
             <div
               key={p.key}
               className={cn(
-                "relative flex flex-col rounded-3xl border bg-surface p-7 shadow-soft transition hover:-translate-y-1 hover:shadow-lift",
+                "relative flex w-full flex-col rounded-3xl border bg-surface p-6 transition hover:shadow-lift sm:p-7",
                 p.isPopular ? "border-transparent ring-2 ring-brand" : "border-border",
               )}
             >
               {p.isPopular && (
-                <span className="absolute -top-3.5 start-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-full bg-[linear-gradient(110deg,var(--brand),var(--brand-accent))] px-3 py-1 text-xs font-semibold text-white shadow-lift rtl:translate-x-1/2">
+                <span className="absolute -top-3.5 start-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-full bg-brand px-3 py-1 text-xs font-semibold text-white rtl:translate-x-1/2">
                   <Sparkles className="size-3" /> {t.popular}
                 </span>
               )}
@@ -72,13 +73,13 @@ export function Pricing({ plans, t, locale, trialDays, ctaHref = "/signup" }: { 
                   </li>
                 ))}
               </ul>
-              <Link href={`${ctaHref}?plan=${p.key}${yearly ? "&interval=year" : ""}`} className={buttonVariants({ variant: p.isPopular ? "gradient" : "secondary", size: "lg", className: "w-full" })}>
+              <Link href={`${ctaHref}?plan=${p.key}${yearly ? "&interval=year" : ""}`} className={buttonVariants({ variant: p.isPopular ? "primary" : "secondary", size: "lg", className: "w-full" })}>
                 {t.cta}
               </Link>
             </div>
           );
         })}
-      </div>
+      </Rail>
       <p className="text-xs text-muted">{t.vat}</p>
     </div>
   );

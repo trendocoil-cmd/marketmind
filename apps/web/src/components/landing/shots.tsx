@@ -3,7 +3,7 @@ import type { Locale } from "@/i18n/config";
 import { cn } from "@/lib/cn";
 
 /** Real screenshots of the app (demo café account), captured per UI language into /public/showcase/<locale>/. */
-export type ShotName = "dashboard" | "calendar" | "analytics" | "approval" | "approval-m" | "calendar-m";
+export type ShotName = "dashboard" | "calendar" | "analytics" | "approval" | "approval-m" | "calendar-m" | "analytics-m";
 export const shotSrc = (locale: Locale, name: ShotName) => `/showcase/${locale}/${name}.webp`;
 
 export function BrowserShot({ locale, name, alt, className, priority }: { locale: Locale; name: ShotName; alt: string; className?: string; priority?: boolean }) {
