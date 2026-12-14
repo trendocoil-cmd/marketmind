@@ -1,4 +1,4 @@
-import { AppError, createLogger, type AccountMetrics, type ConnectedAccount, type MediaMetrics, type PublishRequest, type SocialCredentials, type SocialProvider } from "@marketmind/core";
+import { AppError, createLogger, type AccountMetrics, type ConnectedAccount, type MediaMetrics, type PublishRequest, type RecentMedia, type SocialCredentials, type SocialProvider } from "@marketmind/core";
 import { randomToken } from "@marketmind/core/crypto";
 
 /**
@@ -144,6 +144,14 @@ export const instagramProvider: SocialProvider = {
       return m?.total_value?.value ?? m?.values?.[0]?.value ?? 0;
     };
     return { reach: v("reach"), views: v("views"), likes: v("likes"), comments: v("comments"), shares: v("shares"), saves: v("saved"), raw: res.data };
+  },
+
+  async listRecentMedia(creds, limit): Promise<RecentMedia[]> {
+    const res = await graph<{ data: { id: string; caption?: string; media_type: string; media_product_type?: string; timestamp: string; permalink?: string; like_count?: number; comments_count?: number }[] }>("me/media", {
+      token: creds.accessToken,
+      query: { fields: "id,caption,media_type,media_product_type,timestamp,permalink,like_count,comments_count", limit: String(Math.min(limit, 50)) },
+    });
+    return res.data.map((m) => ({ id: m.id, caption: m.caption, mediaType: m.media_type, productType: m.media_product_type, timestamp: m.timestamp, permalink: m.permalink, likes: m.like_count, comments: m.comments_count }));
   },
 
   async getAccountMetrics(creds, since, until): Promise<AccountMetrics[]> {

@@ -175,3 +175,23 @@ export const rerunResearchAction = action(z.object({}), async () => {
   refresh();
   return run.id;
 });
+
+/** "Research competitors" (Growth+) and "Analyze my Instagram again" buttons on the AI team page. */
+export const runInsightAgentAction = action(z.object({ kind: z.enum(["competitors", "instagram"]) }), async ({ kind }) => {
+  const ctx = await businessCtx("brand.edit");
+  await rateLimit("aiGenerate", ctx.business.id);
+  const { createAgentRun } = await import("@marketmind/services/agents/run");
+  const { dispatch } = await import("@marketmind/services/jobs/dispatch");
+  if (kind === "competitors") {
+    const { getEntitlements, featureEnabled } = await import("@marketmind/services/entitlements");
+    if (!featureEnabled(await getEntitlements(ctx.business.id), "feature.competitor_research")) throw new AppError("PLAN_LIMIT_REACHED");
+    const run = await createAgentRun(ctx.business.id, "COMPETITOR_RESEARCH", { manual: true });
+    await dispatch("competitor.research", { businessId: ctx.business.id, agentRunId: run.id });
+    refresh();
+    return run.id;
+  }
+  const run = await createAgentRun(ctx.business.id, "ANALYTICS", { kind: "instagramAudit", manual: true });
+  await dispatch("instagram.audit", { businessId: ctx.business.id, agentRunId: run.id });
+  refresh();
+  return run.id;
+});

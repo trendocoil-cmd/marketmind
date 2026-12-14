@@ -31,7 +31,9 @@ function Form({ t, d, save, saved, previewLang, voices, presenters }: Parameters
   const [playing, setPlaying] = useState<string | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
 
-  useEffect(() => () => audio.current?.pause(), []);
+  useEffect(() => () => {
+    audio.current?.pause();
+  }, []);
 
   const toggleVoice = (id: string) => {
     if (playing === id) {

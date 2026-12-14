@@ -58,6 +58,18 @@ export interface MediaMetrics {
   raw?: unknown;
 }
 
+/** A post already on the account (for the audit of the owner's existing content). */
+export interface RecentMedia {
+  id: string;
+  caption?: string;
+  mediaType: string; // IMAGE | VIDEO | CAROUSEL_ALBUM
+  productType?: string; // FEED | REELS | STORY
+  timestamp: string;
+  permalink?: string;
+  likes?: number;
+  comments?: number;
+}
+
 export interface AccountMetrics {
   date: Date;
   followers: number;
@@ -78,5 +90,7 @@ export interface SocialProvider {
   publish(creds: SocialCredentials, req: PublishRequest): Promise<PublishResult>;
   getMediaMetrics(creds: SocialCredentials, externalId: string): Promise<MediaMetrics>;
   getAccountMetrics(creds: SocialCredentials, since: Date, until: Date): Promise<AccountMetrics[]>;
+  /** Latest posts on the account, newest first. */
+  listRecentMedia?(creds: SocialCredentials, limit: number): Promise<RecentMedia[]>;
   revoke?(creds: SocialCredentials): Promise<void>;
 }

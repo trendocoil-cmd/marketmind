@@ -471,6 +471,11 @@ model BusinessProfile {
   aiInsights          Json?
   aiSummary           String?
   lastResearchedAt    DateTime?
+  // What the owner's existing Instagram shows (Instagram Audit) and what local competitors do (Competitor Research).
+  instagramAudit      Json?
+  instagramAuditAt    DateTime?
+  competitorReport    Json?
+  competitorsAt       DateTime?
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
 

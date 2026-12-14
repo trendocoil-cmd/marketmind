@@ -2,7 +2,8 @@ import type { AppError, JobName, JobPayloads, Logger } from "@marketmind/core";
 import { prisma } from "@marketmind/db";
 import { assistantReply } from "../agents/assistant";
 import { runBrandAutofill } from "../agents/autofill";
-import { runBusinessResearch, runCalendarGeneration, runFirstPlan, runMonthlyStrategy } from "../agents/planning";
+import { runInstagramAudit } from "../agents/instagram-audit";
+import { runBusinessResearch, runCalendarGeneration, runCompetitorResearch, runFirstPlan, runMonthlyStrategy } from "../agents/planning";
 import { createAgentRun } from "../agents/run";
 import { collectAll, fetchAccountMetrics, fetchContentMetrics, generateMonthlyReport, learnInsights } from "../analytics";
 import { processRenewals, renewSubscription } from "../billing";
@@ -65,6 +66,8 @@ export const handlers: { [N in JobName]: Handler<N> } = {
     return res;
   }),
   "content.generateMonth": h(async (d) => generateMonth(d.businessId, d.strategyId)),
+  "instagram.audit": h(async (d) => runInstagramAudit(d.businessId, d.agentRunId)),
+  "competitor.research": h(async (d) => runCompetitorResearch(d.businessId, d.agentRunId)),
   "brand.autofill": h(async (d) => {
     await runBrandAutofill(d.businessId, d.agentRunId);
   }),
@@ -74,6 +77,7 @@ export const handlers: { [N in JobName]: Handler<N> } = {
     const business = await prisma.business.findUniqueOrThrow({ where: { id: d.businessId } });
     const ent = await getEntitlements(d.businessId);
     if (ent.status !== "none") {
+      // Strategy runs competitor research itself (Growth+) and reads the Instagram audit when connected.
       const run = await createAgentRun(d.businessId, "MARKETING_STRATEGIST", { month: monthKey(new Date(), business.timezone) });
       await dispatch("strategy.monthly", { businessId: d.businessId, month: monthKey(new Date(), business.timezone), agentRunId: run.id });
     }

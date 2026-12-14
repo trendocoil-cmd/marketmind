@@ -92,18 +92,18 @@ export function BusinessStep({ t, d, embedded }: { t: T; embedded?: Embedded; d:
             </select>
           </Field>
         </div>
-        <TextArea label={t.business.description} name="description" required defaultValue={d.description} placeholder={t.business.descriptionPlaceholder} error={e("description")} />
-        <TextArea label={t.business.products} name="products" required defaultValue={d.products} hint={t.business.productsHint} rows={4} error={e("products")} />
+        <Field label={t.business.website} name="website" type="url" dir="ltr" placeholder="https://" defaultValue={d.website} hint={t.business.websiteHint} error={e("website")} />
+        <TextArea label={t.business.description} name="description" defaultValue={d.description} placeholder={t.business.descriptionPlaceholder} error={e("description")} />
+        <TextArea label={t.business.products} name="products" defaultValue={d.products} hint={t.business.productsHint} rows={4} error={e("products")} />
         <TextArea label={t.business.usp} name="usp" defaultValue={d.usp} hint={t.business.uspHint} />
         <div className="grid gap-5 sm:grid-cols-3">
           <Field label={t.business.city} name="city" defaultValue={d.city} />
           <Field label={t.business.address} name="address" defaultValue={d.address} />
           <Field label={t.business.serviceArea} name="serviceArea" defaultValue={d.serviceArea} />
         </div>
-        <div className="grid gap-5 sm:grid-cols-3">
+        <div className="grid gap-5 sm:grid-cols-2">
           <Field label={t.business.phone} name="phone" type="tel" dir="ltr" defaultValue={d.phone} />
           <Field label={t.business.whatsapp} name="whatsapp" type="tel" dir="ltr" defaultValue={d.whatsapp} />
-          <Field label={t.business.website} name="website" type="url" dir="ltr" placeholder="https://" defaultValue={d.website} error={e("website")} />
         </div>
         <div className="flex flex-col gap-2">
           <Label>{t.business.languages}</Label>

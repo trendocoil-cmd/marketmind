@@ -119,6 +119,10 @@ export function brandContext(b: BrandBrain): string {
     line("Preferred CTAs", p?.preferredCtas),
     line("Preferred hashtags", p?.preferredHashtags),
     line("Research summary", p?.aiSummary),
+    line("Their own Instagram — what works", (p?.instagramAudit as { whatWorks?: string[] } | null)?.whatWorks),
+    line("Their own Instagram — what doesn't", (p?.instagramAudit as { whatDoesnt?: string[] } | null)?.whatDoesnt),
+    line("How to beat competitors", (p?.competitorReport as { howToWin?: string[] } | null)?.howToWin),
+    line("Gaps competitors leave open", (p?.competitorReport as { gaps?: string[] } | null)?.gaps),
     b.insights.length ? `- Learned from past performance:\n${b.insights.map((i) => `  • [${i.scope}] ${i.title}${i.detail ? ` — ${i.detail}` : ""}`).join("\n")}\n` : "",
     line("Content language", LANGUAGE_NAME[b.locale]),
   ].join("");

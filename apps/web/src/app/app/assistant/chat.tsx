@@ -24,7 +24,9 @@ export function AssistantChat({ t, threads, threadId: initialThread, initial, ca
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const bottom = useRef<HTMLDivElement>(null);
-  useEffect(() => bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" }), [messages, pending]);
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, pending]);
 
   const send = (message: string) => {
     const m = message.trim();

@@ -97,6 +97,8 @@ type ReportRow = { summary: string | null; recommendations: unknown; nextMonthPl
 export const strategyView = (s: StrategyRow) => ({ title: s.title, summary: s.summary, goals: s.goals, contentPillars: s.contentPillars, campaignIdeas: s.campaignIdeas });
 export const researchView = (p: ResearchRow) => ({ aiSummary: p.aiSummary, aiInsights: p.aiInsights });
 export const reportView = (r: ReportRow) => ({ summary: r.summary, recommendations: r.recommendations, nextMonthPlan: r.nextMonthPlan });
+export const competitorsView = (p: { competitorReport: unknown }) => ({ competitorReport: p.competitorReport });
+export const auditView = (p: { instagramAudit: unknown }) => ({ instagramAudit: p.instagramAudit });
 
 /** Interface languages of the people on this business's team. */
 async function readerLocales(businessId: string): Promise<Locale[]> {
@@ -108,7 +110,7 @@ async function readerLocales(businessId: string): Promise<Locale[]> {
  * Translate freshly generated owner-facing output right away, so the first page view is instant.
  * Reads the rows back from the DB (JSONB normalizes key order) and never throws.
  */
-export async function prewarmTranslations(businessId: string, what: { strategyId?: string; research?: boolean; reportMonth?: string }) {
+export async function prewarmTranslations(businessId: string, what: { strategyId?: string; research?: boolean; reportMonth?: string; competitors?: boolean; audit?: boolean }) {
   try {
     const locales = await readerLocales(businessId);
     if (!locales.length) return;
@@ -120,6 +122,11 @@ export async function prewarmTranslations(businessId: string, what: { strategyId
     if (what.research) {
       const p = await prisma.businessProfile.findUnique({ where: { businessId }, select: { aiSummary: true, aiInsights: true } });
       if (p) values.push(researchView(p));
+    }
+    if (what.competitors || what.audit) {
+      const p = await prisma.businessProfile.findUnique({ where: { businessId }, select: { competitorReport: true, instagramAudit: true } });
+      if (p && what.competitors && p.competitorReport) values.push(competitorsView(p));
+      if (p && what.audit && p.instagramAudit) values.push(auditView(p));
     }
     if (what.reportMonth) {
       const r = await prisma.monthlyReport.findUnique({ where: { businessId_month: { businessId, month: what.reportMonth } } });

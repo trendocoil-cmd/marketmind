@@ -6,6 +6,8 @@ import { audit } from "../audit";
 import { assertLimitCount } from "../entitlements";
 import { notify } from "../notifications";
 import { facebookProvider, instagramProvider } from "./instagram";
+import { createAgentRun } from "../agents/run";
+import { dispatch } from "../jobs/dispatch";
 
 const log = createLogger("social");
 
@@ -49,6 +51,11 @@ export async function saveConnections(businessId: string, platform: Platform, ac
       }),
     );
     await audit({ action: "social.connected", actorId: userId, businessId, targetType: "SocialConnection", targetId: saved.at(-1)!.id, metadata: { platform, username: a.username ?? null } });
+  }
+  // Learn from what's already on the account before planning anything (read-only).
+  if (platform === "INSTAGRAM" && saved.length) {
+    const run = await createAgentRun(businessId, "ANALYTICS", { kind: "instagramAudit" });
+    await dispatch("instagram.audit", { businessId, agentRunId: run.id }, { priority: 1 }).catch(() => undefined);
   }
   return saved;
 }

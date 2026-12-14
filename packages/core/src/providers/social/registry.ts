@@ -55,6 +55,13 @@ export const mockInstagram: SocialProvider = {
     const reach = 400 + r(4000);
     return { reach, views: reach + r(3000), impressions: reach + r(800), likes: r(400), comments: r(40), shares: r(60), saves: r(90) };
   },
+  async listRecentMedia(_c, limit) {
+    const topics = ["Behind the scenes", "Customer story", "New product", "Tip of the week", "Team photo", "Special offer"];
+    return Array.from({ length: Math.min(limit, 12) }, (_, i) => ({
+      id: `mock_existing_${i}`, caption: `${topics[i % topics.length]} #local`, mediaType: i % 3 === 0 ? "VIDEO" : "IMAGE", productType: i % 3 === 0 ? "REELS" : "FEED",
+      timestamp: new Date(Date.now() - (i + 1) * 4 * 86400000).toISOString(), likes: 20 + ((i * 37) % 150), comments: (i * 7) % 20,
+    }));
+  },
   async getAccountMetrics(_c, since, until) {
     const out = [];
     let followers = 1200;

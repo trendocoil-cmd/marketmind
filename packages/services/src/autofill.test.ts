@@ -4,6 +4,7 @@ import type { BusinessProfile } from "@marketmind/db";
 import { mergeAutofill, type AutofillResult } from "./agents/autofill";
 
 const ai: AutofillResult = {
+  businessDescription: "", services: [],
   brandStyles: ["luxury", "modern", "professional", "bold"], toneOfVoice: "professional", brandColors: ["#203D5D", "not-a-color", "#a57b40"],
   preferredCtas: ["Book a call"], doNotSay: ["Guaranteed results"], preferredHashtags: ["#branding", "web design"],
   audienceDescription: "Small business owners", audienceAgeMin: 5, audienceAgeMax: 200, audienceGender: "all", audienceType: "B2B",

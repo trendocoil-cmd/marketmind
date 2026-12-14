@@ -2,9 +2,10 @@ import { AGENTS } from "@marketmind/core";
 import { prisma } from "@marketmind/db";
 import { currentMonth } from "@marketmind/services/agents/planning";
 import { getEntitlements } from "@marketmind/services/entitlements";
-import { localize, researchView, strategyView } from "@marketmind/services/localize";
+import { auditView, competitorsView, localize, researchView, strategyView } from "@marketmind/services/localize";
 import { Lock } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { AgentIcon } from "@/components/icons";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/primitives";
 import { PageHeader } from "@/components/ui/page";
@@ -35,14 +36,23 @@ export default async function TeamPage({ searchParams }: PageProps<"/app/team">)
     prisma.agentRun.groupBy({ by: ["agent"], where: { businessId: b.id }, _count: true }),
     getEntitlements(b.id),
     prisma.marketingStrategy.findFirst({ where: { businessId: b.id, isActive: true }, orderBy: [{ month: "desc" }, { createdAt: "desc" }] }),
-    prisma.businessProfile.findUnique({ where: { businessId: b.id }, select: { aiSummary: true, aiInsights: true, lastResearchedAt: true } }),
+    prisma.businessProfile.findUnique({ where: { businessId: b.id }, select: { aiSummary: true, aiInsights: true, lastResearchedAt: true, instagramAudit: true, instagramAuditAt: true, competitorReport: true, competitorsAt: true } }),
     typeof sp.run === "string" ? prisma.agentRun.findFirst({ where: { id: sp.run, businessId: b.id, status: { in: ["QUEUED", "RUNNING"] } }, select: { id: true } }) : null,
   ]);
   // The agents write in the content language; the owner reads the plan and research in the interface language.
-  const [strategyText, research] = await Promise.all([
+  const [strategyText, research, auditText, compText, igConn] = await Promise.all([
     rawStrategy ? localize(b.id, strategyView(rawStrategy), locale) : null,
     rawProfile ? localize(b.id, researchView(rawProfile), locale) : null,
+    rawProfile?.instagramAudit ? localize(b.id, auditView(rawProfile), locale) : null,
+    rawProfile?.competitorReport ? localize(b.id, competitorsView(rawProfile), locale) : null,
+    prisma.socialConnection.findFirst({ where: { businessId: b.id, platform: "INSTAGRAM", status: "CONNECTED" }, select: { id: true } }),
   ]);
+  type Audit = { summary?: string; whatWorks?: string[]; whatDoesnt?: string[]; recommendations?: string[]; posts?: number };
+  type Comp = { competitors?: { name: string; instagramHandle?: string; website?: string; strengths?: string; weaknesses?: string }[]; howToWin?: string[]; gaps?: string[] };
+  const igAudit = (auditText?.instagramAudit ?? null) as Audit | null;
+  const comp = (compText?.competitorReport ?? null) as Comp | null;
+  const compAllowed = (ent.limits["feature.competitor_research"] ?? 0) > 0;
+  const canEditBrand = ctx.permissions.includes("brand.edit");
   const strategy = rawStrategy && { ...rawStrategy, ...strategyText };
   const profile = rawProfile && { ...rawProfile, ...research };
   const canPlan = ctx.permissions.includes("content.create");
@@ -154,6 +164,67 @@ export default async function TeamPage({ searchParams }: PageProps<"/app/team">)
               <ul key={k} className="flex flex-col gap-1.5 border-t border-border pt-3">{insights[k]!.slice(0, 4).map((x) => <li key={x} className="flex gap-2"><span className="text-brand">•</span>{x}</li>)}</ul>
             ))}
             {profile?.lastResearchedAt && <p className="text-xs text-muted">{relativeTime(profile.lastResearchedAt, locale)}</p>}
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader className="flex-row items-center justify-between">
+            <CardTitle>{t.team.igTitle}</CardTitle>
+            {canEditBrand && igConn && <RerunResearch kind="instagram" label={t.team.rerun} runningLabel={t.team.researchRunning} />}
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4 pt-3 text-sm">
+            {igAudit?.summary ? (
+              <>
+                <p className="leading-relaxed">{igAudit.summary}</p>
+                {([["whatWorks", t.team.igWorks], ["whatDoesnt", t.team.igDoesnt], ["recommendations", t.team.igDo]] as const).map(([k, label]) => (igAudit[k]?.length ?? 0) > 0 && (
+                  <div key={k} className="border-t border-border pt-3">
+                    <p className="mb-1.5 font-medium">{label}</p>
+                    <ul className="flex flex-col gap-1.5">{igAudit[k]!.slice(0, 5).map((x) => <li key={x} className="flex gap-2"><span className="text-brand">•</span>{x}</li>)}</ul>
+                  </div>
+                ))}
+                {rawProfile?.instagramAuditAt && <p className="text-xs text-muted">{fmt(t.team.igPosts, { count: igAudit.posts ?? 0 })} · {relativeTime(rawProfile.instagramAuditAt, locale)}</p>}
+              </>
+            ) : (
+              <div className="flex flex-col items-start gap-3">
+                <p className="text-muted">{t.team.igEmpty}</p>
+                {!igConn && canEditBrand && <Link href="/app/social" className="text-sm font-medium text-brand hover:underline">{t.team.igConnect}</Link>}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex-row items-center justify-between">
+            <CardTitle>{t.team.compTitle}</CardTitle>
+            {canEditBrand && compAllowed && <RerunResearch kind="competitors" label={comp ? t.team.rerun : t.team.compRun} runningLabel={t.team.researchRunning} />}
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4 pt-3 text-sm">
+            {comp?.competitors?.length || comp?.howToWin?.length ? (
+              <>
+                {(comp.competitors?.length ?? 0) > 0 && (
+                  <ul className="flex flex-col gap-3">
+                    {comp.competitors!.slice(0, 5).map((c) => (
+                      <li key={c.name} className="rounded-xl bg-surface-muted p-3">
+                        <p className="font-medium">{c.name}{c.instagramHandle ? <span className="ms-2 text-xs font-normal text-muted" dir="ltr">@{c.instagramHandle}</span> : null}</p>
+                        {c.strengths && <p className="mt-1 text-muted">+ {c.strengths}</p>}
+                        {c.weaknesses && <p className="mt-0.5 text-muted">− {c.weaknesses}</p>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {([["howToWin", t.team.compWin], ["gaps", t.team.compGaps]] as const).map(([k, label]) => (comp[k]?.length ?? 0) > 0 && (
+                  <div key={k} className="border-t border-border pt-3">
+                    <p className="mb-1.5 font-medium">{label}</p>
+                    <ul className="flex flex-col gap-1.5">{comp[k]!.slice(0, 5).map((x) => <li key={x} className="flex gap-2"><span className="text-brand">•</span>{x}</li>)}</ul>
+                  </div>
+                ))}
+                {rawProfile?.competitorsAt && <p className="text-xs text-muted">{relativeTime(rawProfile.competitorsAt, locale)}</p>}
+              </>
+            ) : (
+              <p className="text-muted">{compAllowed ? t.team.compEmpty : `${t.team.compEmpty} ${t.team.compLocked}.`}</p>
+            )}
           </CardContent>
         </Card>
       </div>

@@ -45,7 +45,7 @@ export const saveBusinessStep = formAction(
     name: z.string().trim().min(2).max(120),
     category: opt(60),
     // What the AI needs to write about *this* business (see brandReadiness): a real description + one product/service.
-    description: z.string().trim().min(20, "@errors.DESCRIPTION_SHORT").max(2000),
+    description: z.string().trim().max(2000).optional(),
     city: opt(100),
     address: opt(200),
     serviceArea: opt(200),
@@ -54,8 +54,13 @@ export const saveBusinessStep = formAction(
     website: z.string().trim().max(300).url().optional().or(z.literal("").transform(() => undefined)),
     // One language for everything the AI writes and says (posts, captions, Reel voiceover and subtitles).
     contentLanguage: z.enum(LOCALES).optional(),
-    products: z.string().trim().max(4000).refine((v) => v.split("\n").some((l) => l.trim()), "@errors.PRODUCTS_REQUIRED"),
+    products: z.string().trim().max(4000).optional(),
     usp: opt(2000),
+  }).superRefine((d, ctx) => {
+    // With a website the AI reads what the business does and sells from it; without one the owner must say.
+    if (d.website) return;
+    if ((d.description ?? "").length < 20) ctx.addIssue({ code: "custom", path: ["description"], message: "@errors.DESCRIPTION_SHORT" });
+    if (!(d.products ?? "").split("\n").some((l) => l.trim())) ctx.addIssue({ code: "custom", path: ["products"], message: "@errors.PRODUCTS_REQUIRED" });
   }),
   async (d) => {
     const m = await onboardingCtx();
@@ -69,7 +74,7 @@ export const saveBusinessStep = formAction(
       await updateBusinessInfo(businessId, info);
     }
     await updateProfile(businessId, {
-      products: parseProducts(d.products) as Prisma.InputJsonValue,
+      products: parseProducts(d.products ?? "") as Prisma.InputJsonValue,
       uniqueSellingPoints: lines(d.usp),
       contentLanguage: info.languages[0],
     });

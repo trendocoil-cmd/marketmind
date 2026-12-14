@@ -30,6 +30,8 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 const str = z.string();
 const strs = z.array(z.string());
 export const AutofillSchema = z.object({
+  businessDescription: str.describe("What the business does, for whom and where, 2-4 sentences from what you actually found; empty if you found nothing reliable"),
+  services: z.array(z.object({ name: z.string(), description: z.string() })).describe("Main products/services actually offered (from the site or reliable sources), 2-8; empty if unknown"),
   brandStyles: z.array(z.enum(STYLES)).describe("1-3 styles"),
   toneOfVoice: z.enum(TONES),
   brandColors: strs.describe("2-5 hex colors like #1A2B3C, main brand color first"),
@@ -309,6 +311,7 @@ Rules:
 - Write every free-text field (audienceDescription, CTAs, doNotSay, regions, interests, customerPains, uniqueSellingPoints, summary) in ${LANGUAGE_NAME[lang] ?? lang}, natural and native, even if sources are in another language. Hashtags: in the language the local audience actually searches (mix local language + English when common), without '#'.
 - doNotSay: words/claims this brand should avoid (e.g. over-promising, competitor names, tone-breaking slang, regulated claims for this field).
 - customerPains: the customers' needs and pains this business solves, one short line each.
+- businessDescription and services: only what the website or reliable sources show. Leave them empty rather than guess.
 - sources: URLs you actually used.`,
         prompt: `Owner-provided facts (authoritative): ${JSON.stringify(facts)}
 ${siteBlock}
@@ -328,6 +331,17 @@ Search the web for this business (by name${business.city ? ` + ${business.city}`
     const fresh = await prisma.businessProfile.findUnique({ where: { businessId } }); // the owner may have saved meanwhile
     const update = mergeAutofill(fresh, data, { fonts: site?.fonts ?? [] });
     if (emptyText(fresh?.aiSummary) && data.summary.trim()) update.aiSummary = data.summary.trim().slice(0, 1200);
+    // What the business does and sells, only when found in a real source (its website / the web), never invented.
+    const grounded = Boolean(site) || clean(data.sources, 8, 300).length > 0;
+    const freshBiz = await prisma.business.findUniqueOrThrow({ where: { id: businessId }, select: { description: true } });
+    const hasOffer = [fresh?.products, fresh?.services].some((x) => Array.isArray(x) && x.length > 0);
+    if (grounded && emptyText(freshBiz.description) && data.businessDescription.trim().length >= 20) {
+      await prisma.business.update({ where: { id: businessId }, data: { description: data.businessDescription.trim().slice(0, 2000) } });
+          }
+    if (grounded && !hasOffer) {
+      const services = data.services.map((x) => ({ name: x.name.trim().slice(0, 120), description: x.description.trim().slice(0, 300) })).filter((x) => x.name).slice(0, 8);
+      if (services.length) update.services = services as Prisma.InputJsonValue;
+    }
     await prisma.businessProfile.upsert({ where: { businessId }, create: { businessId, ...(update as Prisma.BusinessProfileCreateWithoutBusinessInput) }, update });
     return { filled: Object.keys(update), logoSaved, logoSource: site?.logo?.source ?? null, sources: clean(data.sources, 8, 300) };
   }, (d) => d as Prisma.InputJsonValue);
@@ -341,7 +355,7 @@ function autofillFixture(lang: string): AutofillResult {
     doNotSay: he ? ["הכי זול בארץ"] : ["Cheapest in town"], preferredHashtags: ["smallbusiness"],
     audienceDescription: he ? "לקוחות מקומיים שמחפשים שירות אמין" : "Local customers looking for a reliable service",
     audienceAgeMin: 25, audienceAgeMax: 55, audienceGender: "all", audienceType: "B2C",
-    audienceRegions: [], audienceInterests: [], customerPains: [], marketingGoals: ["more_messages", "brand_awareness"],
+    audienceRegions: [], audienceInterests: [], customerPains: [], marketingGoals: ["more_messages", "brand_awareness"], businessDescription: "", services: [],
     uniqueSellingPoints: [], summary: "", sources: [],
   };
 }
