@@ -109,7 +109,7 @@ export default defineMessages({
       canceled: "התשלום בוטל.",
       scheduled: "השינוי ייכנס לתוקף בחידוש הבא.",
       limits: { posts: "פוסטים", reels: "Reels", stories: "סטוריז", aiImages: "תמונות AI", aiVideos: "סרטוני AI", storage: "אחסון", team: "חברי צוות", social: "חשבונות" },
-      yearly: "שנתי (חודשיים מתנה)",
+      yearly: "שנתי (חודש מתנה)",
       monthly: "חודשי",
     },
     mockCheckout: {
@@ -230,7 +230,7 @@ export default defineMessages({
       canceled: "Payment canceled.",
       scheduled: "The change takes effect at your next renewal.",
       limits: { posts: "Posts", reels: "Reels", stories: "Stories", aiImages: "AI images", aiVideos: "AI videos", storage: "Storage", team: "Team members", social: "Accounts" },
-      yearly: "Yearly (2 months free)",
+      yearly: "Yearly (1 month free)",
       monthly: "Monthly",
     },
     mockCheckout: {
@@ -351,7 +351,7 @@ export default defineMessages({
       canceled: "تم إلغاء الدفع.",
       scheduled: "يسري التغيير عند التجديد القادم.",
       limits: { posts: "منشورات", reels: "ريلز", stories: "ستوريز", aiImages: "صور ذكاء اصطناعي", aiVideos: "فيديوهات ذكاء اصطناعي", storage: "التخزين", team: "أعضاء الفريق", social: "الحسابات" },
-      yearly: "سنوي (شهران مجانًا)",
+      yearly: "سنوي (شهر مجانًا)",
       monthly: "شهري",
     },
     mockCheckout: {
