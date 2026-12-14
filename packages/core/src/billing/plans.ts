@@ -71,8 +71,8 @@ export const DEFAULT_PLANS: DefaultPlan[] = [
   {
     key: "basic",
     name: { he: "Basic", en: "Basic", ar: "Basic" },
-    monthlyPrice: 29900,
-    yearlyPrice: 299000,
+    monthlyPrice: 59900,
+    yearlyPrice: 599000,
     credits: { generation: 150, image: 20, video: 60 },
     limits: {
       posts_per_month: 6, reels_per_month: 3, stories_per_month: 0, ai_images: 20, ai_videos: 3,
@@ -91,8 +91,8 @@ export const DEFAULT_PLANS: DefaultPlan[] = [
   {
     key: "growth",
     name: { he: "Growth", en: "Growth", ar: "Growth" },
-    monthlyPrice: 59900,
-    yearlyPrice: 599000,
+    monthlyPrice: 99900,
+    yearlyPrice: 999000,
     isPopular: true,
     credits: { generation: 400, image: 50, video: 150 },
     limits: {
@@ -112,8 +112,8 @@ export const DEFAULT_PLANS: DefaultPlan[] = [
   {
     key: "pro",
     name: { he: "Pro", en: "Pro", ar: "Pro" },
-    monthlyPrice: 99900,
-    yearlyPrice: 999000,
+    monthlyPrice: 149900,
+    yearlyPrice: 1499000,
     credits: { generation: 1000, image: 120, video: 300 },
     limits: {
       posts_per_month: 16, reels_per_month: 10, stories_per_month: 20, ai_images: 120, ai_videos: 10,
