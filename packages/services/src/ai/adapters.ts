@@ -126,9 +126,12 @@ export function openAiImage(cfg: ProviderRuntimeConfig): ImageProvider {
 
 // ───────────── Voice: ElevenLabs (HTTP) ─────────────
 
+const HEBREW_TTS_MODELS = new Set(["eleven_v3"]);
+
 export function elevenLabsVoice(cfg: ProviderRuntimeConfig): VoiceProvider {
   const apiKey = cfg.apiKey || process.env.ELEVENLABS_API_KEY;
-  const model = cfg.model || "eleven_multilingual_v2";
+  // eleven_v3 is the model that speaks Hebrew; multilingual_v2 rejects language_code "he".
+  const model = cfg.model || "eleven_v3";
   const voices = (cfg.config?.voices as Record<string, string> | undefined) ?? {};
   return {
     key: "elevenlabs",
@@ -137,16 +140,22 @@ export function elevenLabsVoice(cfg: ProviderRuntimeConfig): VoiceProvider {
       if (!apiKey) throw new AppError("AI_NO_PROVIDER", "ElevenLabs has no API key");
       const voiceId = req.voiceId ?? voices[`${req.language}_${req.gender ?? "female"}`] ?? voices.default;
       if (!voiceId) throw new AppError("AI_NO_PROVIDER", "No ElevenLabs voice configured (config.voices)");
-      const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
+      const useModel = req.language === "he" && !HEBREW_TTS_MODELS.has(model) ? "eleven_v3" : model;
+      const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`, {
         method: "POST",
         headers: { "xi-api-key": apiKey, "content-type": "application/json", accept: "audio/mpeg" },
-        body: JSON.stringify({ text: req.text, model_id: model }),
+        body: JSON.stringify({ text: req.text, model_id: useModel, language_code: req.language }),
         signal: AbortSignal.timeout(120_000),
       });
-      if (!res.ok) throw new AppError("AI_PROVIDER_ERROR", `ElevenLabs ${res.status}`);
+      if (!res.ok) {
+        const detail = await res.json().catch(() => null) as { detail?: { status?: string; message?: string } } | null;
+        throw new AppError("AI_PROVIDER_ERROR", `ElevenLabs ${res.status}${detail?.detail?.status ? ` (${detail.detail.status})` : ""}`, {
+          retryable: res.status === 429 || res.status >= 500,
+        });
+      }
       return {
         audio: { data: new Uint8Array(await res.arrayBuffer()), mimeType: "audio/mpeg" },
-        usage: { units: req.text.length, model },
+        usage: { units: req.text.length, model: useModel },
       };
     },
   };
@@ -173,6 +182,6 @@ export const ADAPTER_CATALOG = {
     { key: "higgsfield", name: "Higgsfield — Kling 3.0 / Seedance 2.5 / MiniMax H3 (key = KEY_ID:KEY_SECRET; model = endpoint path)", defaultModel: "/bytedance/seedance-2.5/image-to-video", costUnit: "second" },
     { key: "gemini-omni", name: "Google Gemini Omni (Gemini API)", defaultModel: "gemini-omni-1.2-flash", costUnit: "second" },
   ],
-  VOICE: [{ key: "elevenlabs", name: "ElevenLabs", defaultModel: "eleven_multilingual_v2", costUnit: "1k_chars" }],
+  VOICE: [{ key: "elevenlabs", name: "ElevenLabs", defaultModel: "eleven_v3", costUnit: "1k_chars" }],
   PRESENTER: [{ key: "heygen", name: "HeyGen (config: avatarId, voices{he,en,ar})", defaultModel: "", costUnit: "request" }],
 } as const;
