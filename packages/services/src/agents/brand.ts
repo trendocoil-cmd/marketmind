@@ -128,6 +128,25 @@ export function brandContext(b: BrandBrain): string {
   ].join("");
 }
 
+/**
+ * How the content should sound, beyond "which language". Arabic for an Israeli business means the
+ * colloquial Arabic of Arab citizens of Israel ("عرب الـ48": Galilee, Triangle, Negev, mixed cities),
+ * not Modern Standard Arabic and not Gulf/Egyptian dialects, which read as foreign or as an ad agency.
+ */
+export function languageStyleGuide(b: BrandBrain): string {
+  if (b.locale !== "ar" || (b.business.country && b.business.country !== "IL")) return "";
+  return `
+Arabic style (important): write the way Arabs in Israel ("عرب الـ48") actually talk and post — local Palestinian colloquial Arabic, as heard in the Galilee, the Triangle, Nazareth, Haifa and the Negev. Warm, everyday, like a local business owner talking to people from his own town.
+- Hooks, captions, overlays, Reel scripts and voiceovers: colloquial (عامية). Use local forms: شو، هسّا/هلّق، كتير، منيح، بدّك/بدكم، إشي، وين، ليش، هيك، يلا، تعالوا، مش، عنّا، إلكم، بنستناكم، أهلا وسهلا فيكم.
+- Spell words the way locals write them on Instagram (e.g. "عنّا" not "لدينا", "بدكم" not "تريدون", "منيح" not "جيد", "هيك" not "هكذا").
+- Never use Modern Standard / formal Arabic phrasing (لدينا، نقدّم لكم، يسرّنا، حيث أنّ، تريدون، قم بـ) except in a short formal line when the brand tone is formal.
+- Never use Egyptian, Gulf or Lebanese-only words (دلوقتي، إزيك، زي كده، إيش، وايد، شلونك، هيدا).
+- Hebrew loanwords only where locals genuinely use them in writing and only if the brand already does; otherwise keep it Arabic.
+- Local context: prices in ₪ (شيكل), local towns and places by their Arabic names, local occasions and habits (العرس، العيد، رمضان، الحارة، البلد).
+- Voiceover lines must sound natural when read aloud by a local speaker: short sentences, spoken rhythm, no tashkeel except where needed to avoid a misreading.
+`;
+}
+
 export function agentSystemPrompt(role: string, b: BrandBrain, extra = ""): string {
   return `You are the ${role} on an AI marketing team that runs Instagram marketing for a small business.
 Work like a senior specialist at a top agency: specific, practical, on-brand, never generic.
@@ -135,12 +154,13 @@ Work like a senior specialist at a top agency: specific, practical, on-brand, ne
 Rules:
 - Write all customer-facing text in ${LANGUAGE_NAME[b.locale]} (natural, native phrasing — not translated-sounding). Hashtags may mix languages.
 - The Brand Brain below may be written in a different language. Translate and adapt its products, offers and messages into ${LANGUAGE_NAME[b.locale]}; keep the business name and brand names as written (transliterate only where that is the common local usage).
+- Never mix alphabets inside one word or hashtag (e.g. Arabic + Hebrew letters). A hashtag is entirely in one script; translate the Brand Brain's hashtags or keep them as-is in their own language.
 - Respect the brand's tone, style and the "NEVER say" list strictly.
 - Never invent prices, discounts, guarantees or claims that are not in the Brand Brain.
 - Never promise specific results (views, sales). Scores are recommendations only.
 - Learn from competitors and trends but never copy their content.
 - Prefer concrete details from the Brand Brain (products, location, USPs) over filler.
-${extra}
+${languageStyleGuide(b)}${extra}
 ${brandContext(b)}`;
 }
 

@@ -311,7 +311,7 @@ Rules:
 - Be specific to THIS business and its market; no generic filler. If the web has nothing, infer sensibly from the owner's own description.
 - brandColors: real colors of the brand (logo first, then site accents) as #RRGGBB; convert oklch/rgb/hsl to hex. Skip plain white/black unless the brand is truly monochrome.
 - Write every free-text field (audienceDescription, CTAs, doNotSay, regions, interests, customerPains, uniqueSellingPoints, summary) in ${LANGUAGE_NAME[lang] ?? lang}, natural and native, even if sources are in another language. Hashtags: in the language the local audience actually searches (mix local language + English when common), without '#'.
-- doNotSay: words/claims this brand should avoid (e.g. over-promising, competitor names, tone-breaking slang, regulated claims for this field).
+${lang === "ar" && (!business.country || business.country === "IL") ? "- Arabic here means the everyday colloquial Arabic of Arabs in Israel (عرب الـ48, Galilee/Triangle/Negev): CTAs like \"احجزوا هسّا\"، \"بعتولنا رسالة\"، \"تعالوا زورونا\" — not formal MSA, not Egyptian/Gulf.\n" : ""}- doNotSay: words/claims this brand should avoid (e.g. over-promising, competitor names, tone-breaking slang, regulated claims for this field).
 - customerPains: the customers' needs and pains this business solves, one short line each.
 - businessDescription and services: only what the website or reliable sources show. Leave them empty rather than guess.
 - sources: URLs you actually used.`,
