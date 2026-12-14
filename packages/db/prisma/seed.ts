@@ -78,6 +78,13 @@ async function main() {
     });
   }
 
+  // Super Admin: sign up normally with this email, then re-run the seed (no passwords live in code or env).
+  const adminEmail = process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase();
+  if (adminEmail) {
+    const promoted = await prisma.user.updateMany({ where: { email: adminEmail }, data: { systemRole: "SUPER_ADMIN" } });
+    console.log(promoted.count ? `✔ ${adminEmail} is now SUPER_ADMIN` : `ℹ SUPER_ADMIN_EMAIL=${adminEmail} has no account yet — sign up, then run the seed again`);
+  }
+
   console.log("✔ Seed complete");
 }
 

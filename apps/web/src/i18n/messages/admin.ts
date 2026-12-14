@@ -1,3 +1,85 @@
 import { defineMessages } from "./define";
 
-export default defineMessages({ he: {}, en: {}, ar: {} });
+export default defineMessages({
+  he: {
+    title: "ניהול מערכת",
+    backToApp: "חזרה לאפליקציה",
+    nav: { overview: "סקירה", businesses: "עסקים", users: "משתמשים", profitability: "רווחיות", plans: "חבילות ומחירים", providers: "ספקי AI", content: "המלצות ושאלות", support: "פניות תמיכה", errors: "שגיאות ומשימות" },
+    common: { save: "שמירה", saved: "נשמר ✓", search: "חיפוש...", none: "אין נתונים", yes: "כן", no: "לא", actions: "פעולות", status: "סטטוס", created: "נוצר", add: "הוספה", delete: "מחיקה", deleteConfirm: "למחוק לצמיתות?", superOnly: "פעולה זו זמינה ל-Super Admin בלבד." },
+    overview: {
+      mrr: "MRR", users: "משתמשים", businesses: "עסקים", activeSubs: "מנויים פעילים", trialing: "בניסיון", signups30: "הרשמות (30 יום)", canceled30: "ביטולים (30 יום)",
+      aiCost: "עלות AI (30 יום)", aiCalls: "קריאות AI", videoCost: "עלות וידאו (30 יום)", videoSeconds: "שניות וידאו", failedPubs: "פרסומים שנכשלו", openTickets: "פניות פתוחות", errors: "שגיאות לא מטופלות",
+      signups: "הרשמות לפי יום", byPlan: "לפי חבילה", plan: "חבילה", subs: "מנויים", connections: "חיבורי Instagram",
+    },
+    businesses: { name: "עסק", owner: "בעלים", plan: "חבילה", created: "נוצר", suspend: "השעיה", unsuspend: "ביטול השעיה", suspended: "מושעה", grant: "הענקת חבילה", months: "חודשים", grantCredits: "הענקת קרדיטים", amount: "כמות", content: "תכנים" },
+    users: { name: "שם", email: "אימייל", role: "תפקיד מערכת", status: "סטטוס", lastLogin: "כניסה אחרונה", suspend: "השעיה", activate: "הפעלה", makeAdmin: "שינוי תפקיד" },
+    profitability: { business: "עסק", plan: "חבילה", revenue: "הכנסה (₪)", text: "טקסט ($)", image: "תמונות ($)", video: "וידאו ($)", storage: "אחסון ($)", cost: "עלות (₪)", margin: "רווח (₪)", marginPct: "מרווח", note: "הערכה ל-30 יום אחרונים. שער המרה לפי ADMIN_USD_TO_ILS." },
+    plans: {
+      title: "חבילות", monthly: "מחיר חודשי (₪)", yearly: "מחיר שנתי (₪)", active: "פעילה", public: "מוצגת", popular: "מומלצת", credits: "קרדיטים לתקופה", gen: "טקסט", img: "תמונות", vid: "וידאו (שניות)", limits: "מגבלות (‎-1 = ללא הגבלה)",
+      trial: "תקופת ניסיון", trialMode: "מצב", trialModes: { days: "ימים", none: "ללא ניסיון" }, trialDays: "ימי ניסיון", freePosts: "פוסטים חינם", freeReels: "Reels חינם", requireCard: "דרוש כרטיס אשראי",
+      packs: "חבילות קרדיטים", price: "מחיר (₪)", amount: "כמות",
+    },
+    providers: {
+      subtitle: "הספקים נבחרים לפי עדיפות (מספר נמוך = ראשון); אם ספק נכשל עוברים לבא בתור. מפתחות API נשמרים מוצפנים ולא מוצגים לעולם.",
+      kind: { TEXT: "טקסט", IMAGE: "תמונות", VIDEO: "וידאו", VOICE: "קול", PRESENTER: "פרזנטור AI" },
+      name: "ספק", model: "מודל", priority: "עדיפות", enabled: "פעיל", apiKey: "מפתח API", keySet: "מוגדר ••••", keyEnv: "ממשתני סביבה", keyMissing: "חסר", newKey: "מפתח חדש (השאירו ריק כדי לא לשנות)", clearKey: "מחיקת המפתח", cost: "עלות ליחידה ($)", unit: "יחידה", addProvider: "הוספת ספק", status: "זמינות בפועל", mock: "מצב Mock (פיתוח)",
+    },
+    content: { testimonials: "המלצות לקוחות", faq: "שאלות נפוצות", businessName: "שם העסק", ownerName: "שם", review: "המלצה", result: "תוצאה", rating: "דירוג", published: "מפורסם", question: "שאלה", answer: "תשובה", category: "קטגוריה", order: "סדר", he: "עברית", en: "English", ar: "العربية" },
+    support: { subject: "נושא", from: "מאת", message: "הודעה", close: "סגירה", reopen: "פתיחה מחדש", statuses: { open: "פתוחה", pending: "ממתינה", closed: "סגורה" }, reply: "מענה במייל" },
+    errors: { source: "מקור", message: "הודעה", resolve: "סומן כטופל", resolveAll: "סימון הכל כטופל", jobs: "משימות שנכשלו", job: "משימה", attempts: "ניסיונות", audit: "יומן ביקורת", action: "פעולה", actor: "מבצע" },
+  },
+  en: {
+    title: "Admin",
+    backToApp: "Back to app",
+    nav: { overview: "Overview", businesses: "Businesses", users: "Users", profitability: "Profitability", plans: "Plans & pricing", providers: "AI providers", content: "Testimonials & FAQ", support: "Support tickets", errors: "Errors & jobs" },
+    common: { save: "Save", saved: "Saved ✓", search: "Search...", none: "No data", yes: "Yes", no: "No", actions: "Actions", status: "Status", created: "Created", add: "Add", delete: "Delete", deleteConfirm: "Delete permanently?", superOnly: "Only a Super Admin can do this." },
+    overview: {
+      mrr: "MRR", users: "Users", businesses: "Businesses", activeSubs: "Active subscriptions", trialing: "Trialing", signups30: "Signups (30d)", canceled30: "Cancellations (30d)",
+      aiCost: "AI cost (30d)", aiCalls: "AI calls", videoCost: "Video cost (30d)", videoSeconds: "Video seconds", failedPubs: "Failed publications", openTickets: "Open tickets", errors: "Unresolved errors",
+      signups: "Signups per day", byPlan: "By plan", plan: "Plan", subs: "Subscriptions", connections: "Instagram connections",
+    },
+    businesses: { name: "Business", owner: "Owner", plan: "Plan", created: "Created", suspend: "Suspend", unsuspend: "Unsuspend", suspended: "Suspended", grant: "Grant plan", months: "Months", grantCredits: "Grant credits", amount: "Amount", content: "Content" },
+    users: { name: "Name", email: "Email", role: "System role", status: "Status", lastLogin: "Last login", suspend: "Suspend", activate: "Activate", makeAdmin: "Change role" },
+    profitability: { business: "Business", plan: "Plan", revenue: "Revenue (₪)", text: "Text ($)", image: "Images ($)", video: "Video ($)", storage: "Storage ($)", cost: "Cost (₪)", margin: "Margin (₪)", marginPct: "Margin %", note: "Estimate for the last 30 days. FX rate from ADMIN_USD_TO_ILS." },
+    plans: {
+      title: "Plans", monthly: "Monthly price (₪)", yearly: "Yearly price (₪)", active: "Active", public: "Public", popular: "Popular", credits: "Credits per period", gen: "Text", img: "Images", vid: "Video (sec)", limits: "Limits (-1 = unlimited)",
+      trial: "Free trial", trialMode: "Mode", trialModes: { days: "Days", none: "No trial" }, trialDays: "Trial days", freePosts: "Free posts", freeReels: "Free Reels", requireCard: "Require a card",
+      packs: "Credit packs", price: "Price (₪)", amount: "Amount",
+    },
+    providers: {
+      subtitle: "Providers are tried by priority (lower first); if one fails the next is used. API keys are stored encrypted and never shown.",
+      kind: { TEXT: "Text", IMAGE: "Images", VIDEO: "Video", VOICE: "Voice", PRESENTER: "AI presenter" },
+      name: "Provider", model: "Model", priority: "Priority", enabled: "Enabled", apiKey: "API key", keySet: "Set ••••", keyEnv: "From environment", keyMissing: "Missing", newKey: "New key (leave empty to keep)", clearKey: "Remove key", cost: "Cost per unit ($)", unit: "Unit", addProvider: "Add provider", status: "Effective availability", mock: "Mock mode (development)",
+    },
+    content: { testimonials: "Testimonials", faq: "FAQ", businessName: "Business name", ownerName: "Name", review: "Review", result: "Result", rating: "Rating", published: "Published", question: "Question", answer: "Answer", category: "Category", order: "Order", he: "עברית", en: "English", ar: "العربية" },
+    support: { subject: "Subject", from: "From", message: "Message", close: "Close", reopen: "Reopen", statuses: { open: "Open", pending: "Pending", closed: "Closed" }, reply: "Reply by email" },
+    errors: { source: "Source", message: "Message", resolve: "Mark resolved", resolveAll: "Resolve all", jobs: "Failed jobs", job: "Job", attempts: "Attempts", audit: "Audit log", action: "Action", actor: "Actor" },
+  },
+  ar: {
+    title: "إدارة النظام",
+    backToApp: "العودة إلى التطبيق",
+    nav: { overview: "نظرة عامة", businesses: "المشاريع", users: "المستخدمون", profitability: "الربحية", plans: "الباقات والأسعار", providers: "مزوّدو الذكاء الاصطناعي", content: "التوصيات والأسئلة", support: "طلبات الدعم", errors: "الأخطاء والمهام" },
+    common: { save: "حفظ", saved: "تم الحفظ ✓", search: "بحث...", none: "لا توجد بيانات", yes: "نعم", no: "لا", actions: "إجراءات", status: "الحالة", created: "أُنشئ", add: "إضافة", delete: "حذف", deleteConfirm: "حذف نهائي؟", superOnly: "هذا الإجراء متاح للمشرف الأعلى فقط." },
+    overview: {
+      mrr: "الإيراد الشهري المتكرر", users: "المستخدمون", businesses: "المشاريع", activeSubs: "اشتراكات فعّالة", trialing: "في التجربة", signups30: "تسجيلات (30 يومًا)", canceled30: "إلغاءات (30 يومًا)",
+      aiCost: "تكلفة الذكاء الاصطناعي (30 يومًا)", aiCalls: "استدعاءات", videoCost: "تكلفة الفيديو (30 يومًا)", videoSeconds: "ثواني فيديو", failedPubs: "منشورات فاشلة", openTickets: "طلبات مفتوحة", errors: "أخطاء غير معالجة",
+      signups: "التسجيلات يوميًا", byPlan: "حسب الباقة", plan: "الباقة", subs: "اشتراكات", connections: "اتصالات إنستغرام",
+    },
+    businesses: { name: "المشروع", owner: "المالك", plan: "الباقة", created: "أُنشئ", suspend: "إيقاف", unsuspend: "إلغاء الإيقاف", suspended: "موقوف", grant: "منح باقة", months: "أشهر", grantCredits: "منح أرصدة", amount: "الكمية", content: "المحتوى" },
+    users: { name: "الاسم", email: "البريد", role: "دور النظام", status: "الحالة", lastLogin: "آخر دخول", suspend: "إيقاف", activate: "تفعيل", makeAdmin: "تغيير الدور" },
+    profitability: { business: "المشروع", plan: "الباقة", revenue: "الإيراد (₪)", text: "نص ($)", image: "صور ($)", video: "فيديو ($)", storage: "تخزين ($)", cost: "التكلفة (₪)", margin: "الربح (₪)", marginPct: "هامش الربح", note: "تقدير لآخر 30 يومًا. سعر الصرف من ADMIN_USD_TO_ILS." },
+    plans: {
+      title: "الباقات", monthly: "السعر الشهري (₪)", yearly: "السعر السنوي (₪)", active: "فعّالة", public: "معروضة", popular: "موصى بها", credits: "أرصدة لكل فترة", gen: "نص", img: "صور", vid: "فيديو (ثوانٍ)", limits: "الحدود (‎-1 = بلا حد)",
+      trial: "الفترة التجريبية", trialMode: "الوضع", trialModes: { days: "أيام", none: "بلا تجربة" }, trialDays: "أيام التجربة", freePosts: "منشورات مجانية", freeReels: "ريلز مجانية", requireCard: "يتطلب بطاقة",
+      packs: "حزم الأرصدة", price: "السعر (₪)", amount: "الكمية",
+    },
+    providers: {
+      subtitle: "يُختار المزوّد حسب الأولوية (الأقل أولًا)؛ وإن فشل يُستخدم التالي. تُحفظ مفاتيح API مشفّرة ولا تُعرض أبدًا.",
+      kind: { TEXT: "نص", IMAGE: "صور", VIDEO: "فيديو", VOICE: "صوت", PRESENTER: "مقدّم ذكاء اصطناعي" },
+      name: "المزوّد", model: "النموذج", priority: "الأولوية", enabled: "مفعّل", apiKey: "مفتاح API", keySet: "مُعيّن ••••", keyEnv: "من متغيرات البيئة", keyMissing: "مفقود", newKey: "مفتاح جديد (اتركه فارغًا للإبقاء)", clearKey: "حذف المفتاح", cost: "التكلفة لكل وحدة ($)", unit: "الوحدة", addProvider: "إضافة مزوّد", status: "التوفر الفعلي", mock: "وضع تجريبي (تطوير)",
+    },
+    content: { testimonials: "توصيات العملاء", faq: "الأسئلة الشائعة", businessName: "اسم المشروع", ownerName: "الاسم", review: "التوصية", result: "النتيجة", rating: "التقييم", published: "منشور", question: "السؤال", answer: "الإجابة", category: "الفئة", order: "الترتيب", he: "עברית", en: "English", ar: "العربية" },
+    support: { subject: "الموضوع", from: "من", message: "الرسالة", close: "إغلاق", reopen: "إعادة فتح", statuses: { open: "مفتوحة", pending: "قيد الانتظار", closed: "مغلقة" }, reply: "الرد بالبريد" },
+    errors: { source: "المصدر", message: "الرسالة", resolve: "تمت المعالجة", resolveAll: "معالجة الكل", jobs: "مهام فاشلة", job: "المهمة", attempts: "المحاولات", audit: "سجل التدقيق", action: "الإجراء", actor: "المنفّذ" },
+  },
+});

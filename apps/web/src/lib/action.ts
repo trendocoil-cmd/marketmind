@@ -67,6 +67,17 @@ export function formToObject(fd: FormData): Record<string, unknown> {
     out[key] = key.endsWith("[]") ? vals.filter(Boolean) : vals[0];
   }
   for (const k of Object.keys(out)) if (k.endsWith("[]")) { out[k.slice(0, -2)] = out[k]; delete out[k]; }
+  // "a.b" → { a: { b } } (one level of nesting is all forms need; prototype keys are refused).
+  for (const k of Object.keys(out)) {
+    const dot = k.indexOf(".");
+    if (dot <= 0) continue;
+    const [head, tail] = [k.slice(0, dot), k.slice(dot + 1)];
+    if ([head, tail].some((x) => x === "__proto__" || x === "constructor" || x === "prototype")) { delete out[k]; continue; }
+    const obj = (typeof out[head] === "object" && out[head] !== null && !Array.isArray(out[head]) ? out[head] : {}) as Record<string, unknown>;
+    if (out[k] !== undefined) obj[tail] = out[k];
+    out[head] = obj;
+    delete out[k];
+  }
   return out;
 }
 
