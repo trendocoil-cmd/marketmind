@@ -9,7 +9,7 @@ import { LanguageSwitcher } from "@/components/i18n/language-switcher";
 import { Popover } from "@/components/ui/popover";
 import { useI18n } from "@/i18n/client";
 import { cn } from "@/lib/cn";
-import { relativeTime } from "@/lib/format";
+import { num, relativeTime } from "@/lib/format";
 import { MobileDrawer } from "./sidebar";
 import type { NavItem } from "./nav";
 
@@ -80,7 +80,7 @@ export function Topbar({ user, business, businesses, credits, notifications, unr
 
         <div className="ms-auto flex items-center gap-1 sm:gap-2">
           <Link href="/app/billing" className="hidden items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-semibold shadow-soft hover:border-brand/40 sm:flex" title={dict.ui.credits}>
-            <Coins className="size-3.5 text-amber-500" /> {credits.toLocaleString(locale)}
+            <Coins className="size-3.5 text-amber-500" /> {num(credits, locale)}
           </Link>
 
           {/* Notifications */}

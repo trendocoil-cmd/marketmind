@@ -37,7 +37,7 @@ async function loadItem(businessId: string, id: string) {
 
 export function formatWhen(d: Date | null, tz: string, locale: "he" | "en" | "ar" = "he") {
   if (!d) return "—";
-  return new Intl.DateTimeFormat(locale === "he" ? "he-IL" : locale === "ar" ? "ar" : "en-GB", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(d);
+  return new Intl.DateTimeFormat(locale === "he" ? "he-IL" : locale === "ar" ? "ar-u-nu-latn" : "en-GB", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(d);
 }
 
 /** Next sensible publishing slot: tomorrow at the business's default time. */

@@ -1,6 +1,6 @@
 import type { Locale } from "@/i18n/config";
 
-const INTL: Record<Locale, string> = { he: "he-IL", en: "en-US", ar: "ar-IL" };
+const INTL: Record<Locale, string> = { he: "he-IL", en: "en-US", ar: "ar-IL-u-nu-latn" }; // Arabic UI keeps Western digits (123), as is usual in Israel
 export const intlLocale = (l: Locale) => INTL[l];
 
 /** Money stored in minor units (agorot / cents). */

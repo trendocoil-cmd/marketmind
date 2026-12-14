@@ -375,7 +375,7 @@ Give recommendations and a concrete focus for ${nextMonthKey(month)}.`,
           contentMixChange: reelsBetter ? "Next month we recommend increasing the number of Reels" : "Next month we recommend more educational carousels",
         },
         ar: {
-          summary: `في ${month} نشرنا ${t.posts} محتوى وصل إلى ${t.reach.toLocaleString("ar")} شخص بتفاعل ${(t.engagementRate * 100).toFixed(1)}%. ${followerGrowth >= 0 ? `+${followerGrowth} متابع.` : ""}`,
+          summary: `في ${month} نشرنا ${t.posts} محتوى وصل إلى ${t.reach.toLocaleString("ar-u-nu-latn")} شخص بتفاعل ${(t.engagementRate * 100).toFixed(1)}%. ${followerGrowth >= 0 ? `+${followerGrowth} متابع.` : ""}`,
           whatWorked: best ? [`"${best.title}" كان الأقوى هذا الشهر`, ...insights.slice(0, 2).map((i) => i.title)] : ["لا توجد بيانات كافية بعد"],
           whatDidnt: sorted.length > 2 ? [`"${sorted.at(-1)!.title}" وصل لعدد أقل من المتوسط`] : [],
           recommendations: ["خطافات قصيرة في الثانية الأولى", "إظهار وجوه حقيقية أكثر", "النشر في أوقات نشاط الجمهور"],
