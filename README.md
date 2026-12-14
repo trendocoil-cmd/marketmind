@@ -104,8 +104,8 @@ Jobs on the video queue: `reel.generate` â†’ `reel.render` (polls every clip) â†
 
 | Kind | Key | Notes |
 |---|---|---|
-| VIDEO | `higgsfield` | Key `KEY_ID:KEY_SECRET`. Model = endpoint path. `config.modelsByPlan` = `{ "basic": "...", "growth": "...", "pro": "..." }`. `config.extraBody` holds extra request fields. |
-| VIDEO | `gemini-omni` | `gemini-omni-1.2-flash`. Renders synchronously, so submit has a 6-minute timeout. |
+| VIDEO | `gemini-omni` | `gemini-omni-1.2-flash`. Renders synchronously, so submit has a 6-minute timeout. First in the env fallback order (fastest and cheapest in testing). |
+| VIDEO | `higgsfield` | Key `KEY_ID:KEY_SECRET`. Model = endpoint path. `config.modelsByPlan` = `{ "basic": "...", "growth": "...", "pro": "..." }`. `config.extraBody` holds extra request fields. Fallback when Gemini fails. |
 | VOICE | `elevenlabs` | `config.voices` = `{ "default": "<id>", "he_male": "<id>" }` |
 | PRESENTER | `heygen` | `config.avatarId` and `config.voices` = `{ "he": "<id>", "en": "<id>", "ar": "<id>" }` |
 
