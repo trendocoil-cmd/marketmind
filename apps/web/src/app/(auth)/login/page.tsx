@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getMessages } from "@/i18n/server";
 import { getSession } from "@/lib/session";
@@ -24,9 +23,6 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       {sp.error === "google" && <p role="alert" className="rounded-xl bg-red-50 px-3.5 py-3 text-sm text-red-800">{t.googleError}</p>}
       <GoogleButton label={t.google} orLabel={t.or} next={next} />
       <LoginForm t={t} next={next} notice={notice} />
-      <p className="text-center text-sm text-muted">
-        {t.login.noAccount} <Link href={`/signup${next ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-semibold text-brand hover:underline">{t.login.signupLink}</Link>
-      </p>
     </div>
   );
 }

@@ -4,6 +4,9 @@ export type BusinessKind = "cafe" | "clinic" | "beauty" | "fitness" | "shop" | "
 
 export default defineMessages({
   he: {
+    heroTitle: "השיווק שלך, על טייס אוטומטי.",
+    tabs: { login: "כניסה", signup: "פתיחת חשבון" },
+    help: { q: "צריכים עזרה?", link: "דברו איתנו" },
     panelTitle: "צוות השיווק שלך מחכה לך",
     showcase: { strip: "מתאים לכל סוג עסק — הנה מה שהמערכת יוצרת", approved: "אושר", tiles: [{ kind: "cafe", handle: "cafe.lior", caption: "קולד ברו חדש לקיץ ☀️" }, { kind: "clinic", handle: "dr.levi.dental", caption: "5 טיפים לחיוך בריא" }, { kind: "beauty", handle: "studio.noa", caption: "לק ג׳ל בצבעי הסתיו 💅" }, { kind: "fitness", handle: "fitbox.haifa", caption: "אימון של 20 דקות בבית" }, { kind: "shop", handle: "maya.boutique", caption: "הקולקציה החדשה כבר בחנות" }, { kind: "realestate", handle: "carmel.homes", caption: "4 חדרים עם נוף לים" }, { kind: "restaurant", handle: "zaatar.rest", caption: "תפריט צהריים עסקי חדש" }, { kind: "coach", handle: "roni.coach", caption: "3 טעויות של עסק מתחיל" }] as { kind: BusinessKind; handle: string; caption: string }[] },
     panelPoints: ["אסטרטגיה ותוכן מוכנים בכל חודש", "שום דבר לא עולה בלי האישור שלך", "פרסום אוטומטי לאינסטגרם"],
@@ -19,6 +22,9 @@ export default defineMessages({
     googleError: "ההתחברות עם Google לא הצליחה. נסו שוב.",
   },
   en: {
+    heroTitle: "Your marketing, on autopilot.",
+    tabs: { login: "Log in", signup: "Create account" },
+    help: { q: "Need help?", link: "Talk to us" },
     panelTitle: "Your marketing team is waiting",
     showcase: { strip: "Built for every kind of business — here is what it creates", approved: "Approved", tiles: [{ kind: "cafe", handle: "cafe.lior", caption: "New summer cold brew ☀️" }, { kind: "clinic", handle: "dr.levi.dental", caption: "5 tips for a healthy smile" }, { kind: "beauty", handle: "studio.noa", caption: "Autumn gel colors 💅" }, { kind: "fitness", handle: "fitbox.haifa", caption: "A 20-minute home workout" }, { kind: "shop", handle: "maya.boutique", caption: "The new collection is in" }, { kind: "realestate", handle: "carmel.homes", caption: "4 rooms with a sea view" }, { kind: "restaurant", handle: "zaatar.rest", caption: "New business lunch menu" }, { kind: "coach", handle: "roni.coach", caption: "3 mistakes new businesses make" }] as { kind: BusinessKind; handle: string; caption: string }[] },
     panelPoints: ["Strategy and content ready every month", "Nothing goes live without your approval", "Automatic publishing to Instagram"],
@@ -34,6 +40,9 @@ export default defineMessages({
     googleError: "Google sign-in failed. Please try again.",
   },
   ar: {
+    heroTitle: "تسويقك، على الطيار الآلي.",
+    tabs: { login: "دخول", signup: "فتح حساب" },
+    help: { q: "تحتاج مساعدة؟", link: "تحدث معنا" },
     panelTitle: "فريق التسويق الخاص بك بانتظارك",
     showcase: { strip: "مناسب لكل نوع من الأعمال — هذا ما يصنعه النظام", approved: "تمت الموافقة", tiles: [{ kind: "cafe", handle: "cafe.lior", caption: "كولد برو جديد للصيف ☀️" }, { kind: "clinic", handle: "dr.levi.dental", caption: "5 نصائح لابتسامة صحية" }, { kind: "beauty", handle: "studio.noa", caption: "ألوان جل الخريف 💅" }, { kind: "fitness", handle: "fitbox.haifa", caption: "تمرين 20 دقيقة في البيت" }, { kind: "shop", handle: "maya.boutique", caption: "التشكيلة الجديدة وصلت" }, { kind: "realestate", handle: "carmel.homes", caption: "4 غرف مع إطلالة على البحر" }, { kind: "restaurant", handle: "zaatar.rest", caption: "قائمة غداء جديدة" }, { kind: "coach", handle: "roni.coach", caption: "3 أخطاء للمشاريع الجديدة" }] as { kind: BusinessKind; handle: string; caption: string }[] },
     panelPoints: ["استراتيجية ومحتوى جاهزان كل شهر", "لا يُنشر شيء دون موافقتك", "نشر تلقائي على إنستغرام"],

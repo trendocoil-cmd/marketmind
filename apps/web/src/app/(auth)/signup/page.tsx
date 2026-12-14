@@ -29,9 +29,6 @@ export default async function SignupPage({ searchParams }: PageProps<"/signup">)
       <p className="text-center text-xs leading-relaxed text-muted">
         {before}<Link href="/terms" className="underline">{t.signup.terms}</Link>{mid}<Link href="/privacy" className="underline">{t.signup.privacy}</Link>{end}
       </p>
-      <p className="text-center text-sm text-muted">
-        {t.signup.hasAccount} <Link href="/login" className="font-semibold text-brand hover:underline">{t.signup.loginLink}</Link>
-      </p>
     </div>
   );
 }
