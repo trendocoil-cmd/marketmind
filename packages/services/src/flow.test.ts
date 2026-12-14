@@ -6,6 +6,8 @@ import { prisma } from "@marketmind/db";
  * End-to-end engine test (runs against DATABASE_URL with mock AI + mock Instagram, inline queue).
  * signup → business → trial → first plan → AI post → approve → schedule → publish → metrics → change request → versions.
  */
+// Always the free mock providers, even when real vendor keys sit in .env (they are read at import time).
+for (const k of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "HIGGSFIELD_API_KEY", "GEMINI_API_KEY", "HEYGEN_API_KEY", "ELEVENLABS_API_KEY"]) delete process.env[k];
 const { signUp, logIn, createSession, validateSession } = await import("./auth");
 const { createBusiness, updateProfile, completeOnboarding } = await import("./business");
 const { startTrial } = await import("./billing");
@@ -34,6 +36,12 @@ test("full content lifecycle", { timeout: 120_000 }, async () => {
   assert.ok(await validateSession(token));
 
   const biz = await createBusiness(user.id, { name: "Cafe Flow", industry: "Coffee shop", city: "Haifa", languages: ["he"] });
+  const member = { userId: user.id, role: "OWNER" as const, businessId: biz.id };
+
+  // Nothing is generated before the AI knows what the business does and sells.
+  await assert.rejects(createContent(member, { type: "POST", mode: "ai", goal: "EDUCATIONAL", topic: "Anything" }), (e: { code?: string }) => e.code === "BRAND_INCOMPLETE");
+  await prisma.business.update({ where: { id: biz.id }, data: { description: "Neighbourhood specialty coffee bar roasting its own beans in Haifa." } });
+  await assert.rejects(createContent(member, { type: "POST", mode: "ai", goal: "EDUCATIONAL", topic: "Anything" }), (e: { code?: string }) => e.code === "BRAND_INCOMPLETE");
   await updateProfile(biz.id, { brandColors: ["#6D4AFF", "#FF5C8A"], products: [{ name: "Cold brew", price: "18₪" }], toneOfVoice: "warm" });
   // Keep the test focused: don't auto-produce the whole month in the background.
   await prisma.business.update({ where: { id: biz.id }, data: { autoGenerateMonthly: false } });
@@ -53,7 +61,6 @@ test("full content lifecycle", { timeout: 120_000 }, async () => {
   assert.ok(ideas >= 7, `expected ideas, got ${ideas}`);
 
   // AI post
-  const member = { userId: user.id, role: "OWNER" as const, businessId: biz.id };
   const { contentItemId } = await createContent(member, { type: "POST", mode: "ai", goal: "EDUCATIONAL", topic: "How we roast our beans" });
   const ready = await waitFor(async () => {
     const i = await prisma.contentItem.findUnique({ where: { id: contentItemId } });

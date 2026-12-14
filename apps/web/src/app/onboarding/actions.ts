@@ -43,7 +43,8 @@ export const saveBusinessStep = formAction(
   z.object({ _embedded: embedded,
     name: z.string().trim().min(2).max(120),
     category: opt(60),
-    description: opt(2000),
+    // What the AI needs to write about *this* business (see brandReadiness): a real description + one product/service.
+    description: z.string().trim().min(20, "@errors.DESCRIPTION_SHORT").max(2000),
     city: opt(100),
     address: opt(200),
     serviceArea: opt(200),
@@ -52,7 +53,7 @@ export const saveBusinessStep = formAction(
     website: z.string().trim().max(300).url().optional().or(z.literal("").transform(() => undefined)),
     // One language for everything the AI writes and says (posts, captions, Reel voiceover and subtitles).
     contentLanguage: z.enum(LOCALES).optional(),
-    products: opt(4000),
+    products: z.string().trim().max(4000).refine((v) => v.split("\n").some((l) => l.trim()), "@errors.PRODUCTS_REQUIRED"),
     usp: opt(2000),
   }),
   async (d) => {

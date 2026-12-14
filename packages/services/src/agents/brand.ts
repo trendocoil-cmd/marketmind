@@ -45,6 +45,24 @@ export async function loadBrandBrain(businessId: string): Promise<BrandBrain> {
   };
 }
 
+export const BRAND_MIN_DESCRIPTION = 20;
+
+/**
+ * The minimum the AI needs to write about *this* business instead of generic filler: what it does
+ * (a real description) and at least one product or service. Nothing is generated before that.
+ */
+export function brandReadiness(b: Pick<BrandBrain, "business" | "products" | "services">): { ready: boolean; missing: ("description" | "products")[] } {
+  const missing: ("description" | "products")[] = [];
+  if ((b.business.description ?? "").trim().length < BRAND_MIN_DESCRIPTION) missing.push("description");
+  if (!b.products.length && !b.services.length) missing.push("products");
+  return { ready: !missing.length, missing };
+}
+
+export function assertBrandReady(b: BrandBrain): void {
+  const r = brandReadiness(b);
+  if (!r.ready) throw new AppError("BRAND_INCOMPLETE", `Brand Brain incomplete: ${r.missing.join(", ")}`, { retryable: false });
+}
+
 const LANGUAGE_NAME: Record<Locale, string> = { he: "Hebrew", en: "English", ar: "Arabic" };
 
 const line = (label: string, value: unknown) => {
@@ -102,6 +120,7 @@ Work like a senior specialist at a top agency: specific, practical, on-brand, ne
 
 Rules:
 - Write all customer-facing text in ${LANGUAGE_NAME[b.locale]} (natural, native phrasing — not translated-sounding). Hashtags may mix languages.
+- The Brand Brain below may be written in a different language. Translate and adapt its products, offers and messages into ${LANGUAGE_NAME[b.locale]}; keep the business name and brand names as written (transliterate only where that is the common local usage).
 - Respect the brand's tone, style and the "NEVER say" list strictly.
 - Never invent prices, discounts, guarantees or claims that are not in the Brand Brain.
 - Never promise specific results (views, sales). Scores are recommendations only.

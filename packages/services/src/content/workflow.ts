@@ -1,5 +1,6 @@
 import { AppError, type ContentStatus } from "@marketmind/core";
 import { prisma, type ContentGoal, type ContentType, type MessageChannel, type TeamRole } from "@marketmind/db";
+import { assertBrandReady, loadBrandBrain } from "../agents/brand";
 import { createAgentRun } from "../agents/run";
 import { audit } from "../audit";
 import { assertCanCreate } from "../entitlements";
@@ -235,6 +236,8 @@ export async function createContent(actor: Actor, input: CreateInput) {
     return { contentItemId: item.id, agentRunId: null };
   }
 
+  // Refuse up front (with a clear message) rather than create an item that fails in the worker.
+  assertBrandReady(await loadBrandBrain(actor.businessId));
   const item = await prisma.contentItem.create({
     data: {
       businessId: actor.businessId, type: input.type, status: "IDEA", origin: "AI", goal: input.goal ?? "OTHER", topic: input.topic, title: input.topic?.slice(0, 140),

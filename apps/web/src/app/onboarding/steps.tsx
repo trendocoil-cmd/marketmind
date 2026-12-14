@@ -61,11 +61,12 @@ function Footer({ t, step, submitLabel, skip, embedded }: { t: T; step: number; 
   );
 }
 
-function TextArea({ label, name, hint, defaultValue, placeholder, rows = 3 }: { label: string; name: string; hint?: string; defaultValue?: string; placeholder?: string; rows?: number }) {
+function TextArea({ label, name, hint, defaultValue, placeholder, rows = 3, required, error }: { label: string; name: string; hint?: string; defaultValue?: string; placeholder?: string; rows?: number; required?: boolean; error?: string }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <Label htmlFor={`f-${name}`}>{label}</Label>
-      <Textarea id={`f-${name}`} name={name} defaultValue={defaultValue} placeholder={placeholder} rows={rows} className="min-h-0" />
+      <Label htmlFor={`f-${name}`}>{label}{required && <span aria-hidden className="ms-0.5 text-red-600">*</span>}</Label>
+      <Textarea id={`f-${name}`} name={name} defaultValue={defaultValue} placeholder={placeholder} rows={rows} required={required} aria-invalid={!!error} aria-describedby={error ? `f-${name}-err` : undefined} className={cn("min-h-0", error && "border-red-500")} />
+      {error && <p id={`f-${name}-err`} role="alert" className="text-xs text-red-600">{error}</p>}
       {hint && <p className="text-xs text-muted">{hint}</p>}
     </div>
   );
@@ -91,8 +92,8 @@ export function BusinessStep({ t, d, embedded }: { t: T; embedded?: Embedded; d:
             </select>
           </Field>
         </div>
-        <TextArea label={t.business.description} name="description" defaultValue={d.description} placeholder={t.business.descriptionPlaceholder} />
-        <TextArea label={t.business.products} name="products" defaultValue={d.products} hint={t.business.productsHint} rows={4} />
+        <TextArea label={t.business.description} name="description" required defaultValue={d.description} placeholder={t.business.descriptionPlaceholder} error={e("description")} />
+        <TextArea label={t.business.products} name="products" required defaultValue={d.products} hint={t.business.productsHint} rows={4} error={e("products")} />
         <TextArea label={t.business.usp} name="usp" defaultValue={d.usp} hint={t.business.uspHint} />
         <div className="grid gap-5 sm:grid-cols-3">
           <Field label={t.business.city} name="city" defaultValue={d.city} />

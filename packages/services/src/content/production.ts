@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { AppError, assertTransition, canTransition, createLogger, resolveSpeaker, type ContentStatus, type JobPayloads, type ReelSceneJob } from "@marketmind/core";
 import { prisma, type ContentItem, type ContentVersion, type MediaFile, type Prisma } from "@marketmind/db";
 import { generateImages, hasRealProvider, pollPresenter, pollVideo, submitPresenter, submitVideo, synthesizeVoice } from "../ai/runtime";
-import { loadBrandBrain, type BrandBrain } from "../agents/brand";
+import { assertBrandReady, loadBrandBrain, type BrandBrain } from "../agents/brand";
 import { aspectFor, reviseContent, writePostCopy, writeReelScript, type PostCopy, type ReelScript } from "../agents/creative";
 import { withAgentRun } from "../agents/run";
 import { assertCanCreate, creditCost, getEntitlements, refundCredits } from "../entitlements";
@@ -83,6 +83,8 @@ export async function generatePost(businessId: string, contentItemId: string, ag
     // Idempotent on job retries: content that already moved on is left alone.
     if (item.status !== "GENERATING" && !canTransition(item.status, "GENERATING")) return { skipped: true as const, status: item.status };
     if (item.status === "IDEA") await assertCanCreate(businessId, item.type === "REEL" ? "REEL" : item.type === "STORY" ? "STORY" : "POST");
+    // Nothing is written before the AI knows what the business does and sells.
+    if (item.status !== "GENERATING") assertBrandReady(await loadBrandBrain(businessId));
     if (item.status !== "GENERATING") await setStatus(item, "GENERATING", { lastError: null });
     try {
       const b = await loadBrandBrain(businessId);
@@ -160,6 +162,8 @@ export async function generateReel(businessId: string, contentItemId: string, ag
     // Idempotent on job retries: content that already moved on is left alone.
     if (item.status !== "GENERATING" && !canTransition(item.status, "GENERATING")) return { skipped: true as const, status: item.status };
     if (item.status === "IDEA") await assertCanCreate(businessId, "REEL");
+    // Nothing is written before the AI knows what the business does and sells.
+    if (item.status !== "GENERATING") assertBrandReady(await loadBrandBrain(businessId));
     if (item.status !== "GENERATING") await setStatus(item, "GENERATING", { lastError: null });
     try {
       const b = await loadBrandBrain(businessId);

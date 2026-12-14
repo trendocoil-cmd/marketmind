@@ -4,7 +4,7 @@ import { generateJson } from "../ai/runtime";
 import { featureEnabled, getEntitlements, limitOf } from "../entitlements";
 import { occasionsBetween } from "../occasions";
 import { daysInMonth, monthKey, monthRange, zonedDate } from "../time";
-import { agentSystemPrompt, loadBrandBrain, pick, seeded, type BrandBrain } from "./brand";
+import { agentSystemPrompt, assertBrandReady, loadBrandBrain, pick, seeded, type BrandBrain } from "./brand";
 import { withAgentRun } from "./run";
 
 /**
@@ -260,6 +260,7 @@ function firstPlanFixture(b: BrandBrain): FirstPlan {
 export async function runBusinessResearch(businessId: string, agentRunId?: string): Promise<BusinessInsights> {
   return withAgentRun(agentRunId, async (progress) => {
     const brain = await loadBrandBrain(businessId);
+    assertBrandReady(brain);
     await progress("Researching your business...");
     const { data } = await generateJson(
       { businessId, agent: "BUSINESS_RESEARCH", operation: "business.research", agentRunId, credit: { op: "text.research" } },
@@ -285,6 +286,7 @@ Return business insights the rest of the team will rely on. Be specific to THIS 
 export async function runTrendResearch(businessId: string, month: string, agentRunId?: string) {
   return withAgentRun(agentRunId, async (progress) => {
     const brain = await loadBrandBrain(businessId);
+    assertBrandReady(brain);
     await progress("Checking what's trending...");
     const { start, end } = monthRange(month);
     const occasions = occasionsBetween(start, end, brain.business.country ?? "IL", (brain.profile?.importantDates as { label: string; date: string; recurring?: boolean }[] | null) ?? []);
@@ -313,6 +315,7 @@ Suggest 5-7 trending topics, seasonal hooks and Instagram content formats (Reels
 export async function runCompetitorResearch(businessId: string, agentRunId?: string) {
   return withAgentRun(agentRunId, async (progress) => {
     const brain = await loadBrandBrain(businessId);
+    assertBrandReady(brain);
     await progress("Analyzing competitors...");
     const competitors = (brain.profile?.competitors as { name?: string; instagramHandle?: string; website?: string }[] | null) ?? [];
     const { data } = await generateJson(
@@ -340,6 +343,7 @@ What do businesses like these typically post on Instagram (Reel types, hooks, of
 export async function runMonthlyStrategy(businessId: string, month: string, agentRunId?: string) {
   return withAgentRun(agentRunId, async (progress) => {
     const brain = await loadBrandBrain(businessId);
+    assertBrandReady(brain);
     const ent = await getEntitlements(businessId);
     const posts = Math.max(0, limitOf(ent, "posts_per_month"));
     const reels = Math.max(0, limitOf(ent, "reels_per_month"));
@@ -400,6 +404,7 @@ Content mix percentages must sum to 100. Pillar shares must sum to 100.`,
 export async function runCalendarGeneration(businessId: string, strategyId: string, agentRunId?: string) {
   return withAgentRun(agentRunId, async (progress) => {
     const brain = await loadBrandBrain(businessId);
+    assertBrandReady(brain);
     const strategy = await prisma.marketingStrategy.findUniqueOrThrow({ where: { id: strategyId } });
     const ent = await getEntitlements(businessId);
     const counts = {
@@ -458,6 +463,7 @@ export async function runFirstPlan(businessId: string, agentRunId?: string): Pro
     await progress("Researching your business...");
     const insights = await runBusinessResearch(businessId).catch(() => null);
     const brain = await loadBrandBrain(businessId);
+    assertBrandReady(brain);
     await progress("Building your strategy...");
     const { data } = await generateJson(
       { businessId, agent: "MARKETING_STRATEGIST", operation: "onboarding.firstPlan", agentRunId },
