@@ -4,7 +4,7 @@ import { prisma, type BrandAssetType, type Locale, type Prisma } from "@marketmi
 import { createAgentRun } from "./agents/run";
 import { audit } from "./audit";
 import { dispatch } from "./jobs/dispatch";
-import { occasionsBetween } from "./occasions";
+import { occasionsForBusiness } from "./occasions";
 
 /** Business (tenant) lifecycle: onboarding wizard steps, Brand Brain edits, brand assets, campaigns. */
 
@@ -125,7 +125,7 @@ export async function createCampaign(businessId: string, userId: string, input: 
 export async function campaignSuggestions(businessId: string) {
   const b = await prisma.business.findUniqueOrThrow({ where: { id: businessId }, include: { profile: true } });
   const now = new Date();
-  const occasions = occasionsBetween(now, new Date(now.getTime() + 60 * 86400_000), b.country ?? "IL", (b.profile?.importantDates as { label: string; date: string; recurring?: boolean }[] | null) ?? []);
+  const occasions = occasionsForBusiness(now, new Date(now.getTime() + 60 * 86400_000), b, b.profile);
   const existing = await prisma.campaign.findMany({ where: { businessId, occasionKey: { not: null }, endDate: { gte: now } }, select: { occasionKey: true } });
   return occasions.filter((o) => o.commercial && !existing.some((e) => e.occasionKey === o.key));
 }

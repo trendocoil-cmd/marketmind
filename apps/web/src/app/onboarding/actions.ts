@@ -137,6 +137,7 @@ export const saveBrandStep = formAction(
     doNotSay: opt(1000),
     ctas: opt(1000),
     hashtags: opt(1000),
+    holidays: z.array(z.enum(["jewish", "muslim", "christian", "druze"])).max(4).optional(),
   }),
   async (d) => {
     const m = await onboardingCtx();
@@ -148,6 +149,7 @@ export const saveBrandStep = formAction(
       brandColors: d.colors ?? [],
       doNotSay: lines(d.doNotSay),
       preferredCtas: lines(d.ctas),
+      holidayCommunities: d.holidays ?? [],
       preferredHashtags: (d.hashtags ?? "").split(/[\s,]+/).map((h) => h.replace(/^#/, "").trim()).filter(Boolean).slice(0, 30),
     });
     if (savedInSettings(d)) return;

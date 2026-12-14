@@ -1,7 +1,7 @@
 import { LEAD_HOURS } from "@marketmind/services/content/just-in-time";
 import { intlLocale } from "@/lib/format";
 import { prisma } from "@marketmind/db";
-import { occasionsBetween } from "@marketmind/services/occasions";
+import { occasionsForBusiness } from "@marketmind/services/occasions";
 import { zonedDate } from "@marketmind/services/time";
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/ui/page";
@@ -39,9 +39,9 @@ export default async function CalendarPage({ searchParams }: PageProps<"/app/cal
   const [items, events, profile] = await Promise.all([
     listContent({ businessId: ctx.business.id, status: { not: "ARCHIVED" }, OR: [{ scheduledAt: { gte: start, lt: end } }, { scheduledAt: null, publishedAt: { gte: start, lt: end } }] }, { take: 400 }),
     prisma.calendarItem.findMany({ where: { businessId: ctx.business.id, date: { gte: start, lt: end }, type: { not: "HOLIDAY" } } }),
-    prisma.businessProfile.findUnique({ where: { businessId: ctx.business.id }, select: { importantDates: true } }),
+    prisma.businessProfile.findUnique({ where: { businessId: ctx.business.id }, select: { importantDates: true, holidayCommunities: true, contentLanguage: true } }),
   ]);
-  const occasions = occasionsBetween(start, end, ctx.business.country ?? "IL", (profile?.importantDates as { label: string; date: string; recurring?: boolean }[] | null) ?? []);
+  const occasions = occasionsForBusiness(start, end, ctx.business, profile);
 
   const calItems: CalItem[] = items.map((i) => {
     const when = new Date(i.publishedAt ?? i.scheduledAt!);

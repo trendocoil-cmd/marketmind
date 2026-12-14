@@ -466,6 +466,8 @@ model BusinessProfile {
   preferredHashtags   String[]
   competitors         Json? // [{name, instagramHandle, website}]
   importantDates      Json? // [{label, date, recurring}]
+  holidayCommunities  String[] @default([]) // jewish | muslim | christian | druze — whose holidays the business greets
+
   contentLanguage     Locale       @default(he)
   // AI-derived knowledge (Business Research Agent output, learned insights summary)
   aiInsights          Json?

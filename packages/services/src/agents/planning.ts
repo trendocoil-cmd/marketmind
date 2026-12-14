@@ -2,9 +2,9 @@ import { z } from "zod";
 import { prisma, type ContentGoal, type ContentType, type Locale, type Prisma } from "@marketmind/db";
 import { generateJson } from "../ai/runtime";
 import { featureEnabled, getEntitlements, limitOf } from "../entitlements";
-import { occasionsBetween } from "../occasions";
+import { occasionsForBusiness, type Occasion } from "../occasions";
 import { daysInMonth, monthKey, monthRange, zonedDate } from "../time";
-import { agentSystemPrompt, assertBrandReady, loadBrandBrain, pick, seeded, type BrandBrain } from "./brand";
+import { agentSystemPrompt, assertBrandReady, brandReadiness, loadBrandBrain, pick, seeded, type BrandBrain } from "./brand";
 import { prewarmTranslations } from "../localize";
 import { refreshInstagramAudit } from "./instagram-audit";
 import { withAgentRun } from "./run";
@@ -70,6 +70,7 @@ export const CalendarSchema = z.object({
       captionIdea: z.string(),
       cta: z.string(),
       mediaSuggestion: z.string(),
+      occasionKey: z.string().describe("Key of the holiday/occasion this item is for, or empty"),
     }),
   ),
 });
@@ -231,6 +232,7 @@ function calendarFixture(b: BrandBrain, month: string, counts: { POST: number; R
         mediaSuggestion: p.type === "REEL"
           ? pick(b.locale, { he: "סרטון קצר מהעסק + כתוביות", en: "Short clip from the business + subtitles", ar: "مقطع قصير من المشروع + ترجمة" })
           : pick(b.locale, { he: `תמונה של ${n.product}`, en: `Photo of ${n.product}`, ar: `صورة ${n.product}` }),
+        occasionKey: "",
       };
     }),
   };
@@ -294,7 +296,7 @@ export async function runTrendResearch(businessId: string, month: string, agentR
     assertBrandReady(brain);
     await progress("Checking what's trending...");
     const { start, end } = monthRange(month);
-    const occasions = occasionsBetween(start, end, brain.business.country ?? "IL", (brain.profile?.importantDates as { label: string; date: string; recurring?: boolean }[] | null) ?? []);
+    const occasions = occasionsForBusiness(start, end, brain.business, brain.profile);
     const { data } = await generateJson(
       { businessId, agent: "TREND_RESEARCH", operation: "trend.research", agentRunId, credit: { op: "text.research" } },
       {
@@ -387,7 +389,7 @@ export async function runMonthlyStrategy(businessId: string, month: string, agen
 
     const lastReport = await prisma.monthlyReport.findFirst({ where: { businessId }, orderBy: { month: "desc" } });
     const { start, end } = monthRange(month);
-    const occasions = occasionsBetween(start, new Date(end.getTime() + 14 * 86400000), brain.business.country ?? "IL", (brain.profile?.importantDates as { label: string; date: string; recurring?: boolean }[] | null) ?? []);
+    const occasions = occasionsForBusiness(start, new Date(end.getTime() + 14 * 86400000), brain.business, brain.profile);
 
     await progress("Building your strategy...");
     const { data } = await generateJson(
@@ -446,6 +448,9 @@ export async function runCalendarGeneration(businessId: string, strategyId: stri
       counts[k as keyof typeof counts] = Math.max(0, counts[k as keyof typeof counts] - row._count);
     }
     if (counts.POST + counts.REEL + counts.STORY === 0) return { created: 0 };
+    // Holidays in the month, plus commercial ones early next month whose campaign starts now.
+    const occasions = occasionsForBusiness(start, new Date(end.getTime() + 14 * 86400000), brain.business, brain.profile)
+      .filter((o) => o.date < end.toISOString().slice(0, 10) || (o.commercial && o.leadDays > 0));
 
     await progress("Planning your calendar...");
     const { data } = await generateJson(
@@ -455,7 +460,13 @@ export async function runCalendarGeneration(businessId: string, strategyId: stri
         prompt: `Create the content calendar for ${strategy.month} from this strategy:
 ${JSON.stringify({ title: strategy.title, goals: strategy.goals, pillars: strategy.contentPillars, mix: strategy.contentMix, campaigns: strategy.campaignIdeas, postingPlan: strategy.postingPlan })}
 Exactly ${counts.POST} feed posts (POST or CAROUSEL), ${counts.REEL} REEL and ${counts.STORY} STORY items. Days 1-${daysInMonth(strategy.month)}.
-Spread items through the month on the best days/times. Avoid repeating these recent topics: ${brain.recentTopics.slice(0, 12).join(" | ") || "none"}.`,
+Spread items through the month on the best days/times. Avoid repeating these recent topics: ${brain.recentTopics.slice(0, 12).join(" | ") || "none"}.
+Holidays and occasions this business marks (date, key, flags):
+${occasionLines(occasions) || "none"}
+- greeting: include one warm holiday greeting POST for it (goal ENGAGEMENT, occasionKey set), on the holiday morning, or on the eve afternoon when marked eve. A greeting is not a sales pitch.
+- commercial: plan the month's campaign posts for it in the days before (lead days), occasionKey set.
+- solemn: schedule nothing that day.
+Greetings count toward the totals above.`,
         schema: CalendarSchema,
         schemaName: "content_calendar",
       },
@@ -465,10 +476,16 @@ Spread items through the month on the best days/times. Avoid repeating these rec
     const tz = brain.business.timezone;
     const now = Date.now();
     let created = 0;
+    const solemnDays = new Set(occasions.filter((o) => o.solemn).map((o) => o.date));
+    const covered = new Set<string>();
     for (const item of data.items) {
-      const day = String(Math.min(item.day, daysInMonth(strategy.month))).padStart(2, "0");
+      let dayNum = Math.min(item.day, daysInMonth(strategy.month));
+      // Nothing goes out on memorial / fast days: move it to the next day.
+      while (solemnDays.has(`${strategy.month}-${String(dayNum).padStart(2, "0")}`) && dayNum < daysInMonth(strategy.month)) dayNum++;
+      const day = String(dayNum).padStart(2, "0");
       let scheduledAt = zonedDate(`${strategy.month}-${day}`, /^\d{1,2}:\d{2}$/.test(item.time) ? item.time : brain.business.defaultPostTime, tz);
       if (scheduledAt.getTime() < now + 3600_000) scheduledAt = new Date(now + (created + 1) * 86400_000); // never schedule in the past
+      if (item.occasionKey) covered.add(item.occasionKey);
       await prisma.contentItem.create({
         data: {
           businessId, type: item.type, status: "IDEA", origin: "AI", goal: item.goal, pillar: item.pillar,
@@ -479,8 +496,46 @@ Spread items through the month on the best days/times. Avoid repeating these rec
       });
       created++;
     }
+    created += await ensureHolidayGreetings(businessId, brain, occasions.filter((o) => o.date.startsWith(strategy.month)), { strategyId: strategy.id, covered });
     return { created };
   }, (r) => r);
+}
+
+function occasionLines(list: Occasion[]) {
+  return list.map((o) => `${o.date} ${o.key} "${o.name.en}" [${[o.greeting && "greeting", o.eve && "eve", o.commercial && `commercial, lead ${o.leadDays}d`, o.solemn && "solemn"].filter(Boolean).join(", ")}]`).join("\n");
+}
+
+const GREETING_TOPIC: Record<Locale, (name: string) => string> = {
+  he: (n) => `ברכת חג: ${n}`,
+  en: (n) => `Holiday greeting: ${n}`,
+  ar: (n) => `تهنئة بمناسبة ${n}`,
+};
+
+/**
+ * Every holiday the business marks gets its greeting, even if the planner forgot one: on the holiday morning,
+ * or the afternoon before for holidays that start at sundown. Produced just-in-time like any other idea.
+ */
+export async function ensureHolidayGreetings(businessId: string, brain: BrandBrain, occasions: Occasion[], opts: { strategyId?: string; covered?: Set<string> } = {}) {
+  const tz = brain.business.timezone;
+  let added = 0;
+  for (const o of occasions) {
+    if (!o.greeting || opts.covered?.has(o.key)) continue;
+    const eveDate = new Date(new Date(`${o.date}T12:00:00Z`).getTime() - 86400_000).toISOString().slice(0, 10);
+    const scheduledAt = o.eve ? zonedDate(eveDate, "13:00", tz) : zonedDate(o.date, "09:00", tz);
+    if (scheduledAt.getTime() < Date.now() + 3 * 3600_000) continue;
+    const exists = await prisma.contentItem.findFirst({ where: { businessId, status: { not: "ARCHIVED" }, scheduledAt: { gte: new Date(scheduledAt.getTime() - 36 * 3600_000), lte: new Date(scheduledAt.getTime() + 36 * 3600_000) }, topic: { contains: o.name[brain.locale] } } });
+    if (exists) continue;
+    const name = o.name[brain.locale];
+    await prisma.contentItem.create({
+      data: {
+        businessId, type: "POST", status: "IDEA", origin: "AI", goal: "ENGAGEMENT", pillar: "holiday",
+        title: GREETING_TOPIC[brain.locale](name).slice(0, 140), topic: GREETING_TOPIC[brain.locale](name), scheduledAt, strategyId: opts.strategyId ?? null,
+        versions: { create: { number: 0, hook: "", caption: `A warm, personal ${o.name.en} greeting from ${brain.business.name} to its customers, in the brand's voice. Festive visual in the brand colors. No hard sell.`, createdBy: "AI", changeSummary: "Holiday greeting" } },
+      },
+    });
+    added++;
+  }
+  return added;
 }
 
 /** "Your First AI Marketing Plan" — right after onboarding, so the owner sees the AI already working. */
@@ -521,3 +576,11 @@ export function currentMonth(timeZone: string) {
 }
 
 export type { Locale };
+
+/** Daily: make sure every holiday in the next days has its greeting planned, even mid-month or without a calendar. */
+export async function planUpcomingGreetings(businessId: string, days = 10) {
+  const brain = await loadBrandBrain(businessId);
+  if (!brandReadiness(brain).ready) return 0;
+  const now = new Date();
+  return ensureHolidayGreetings(businessId, brain, occasionsForBusiness(now, new Date(now.getTime() + days * 86400_000), brain.business, brain.profile));
+}

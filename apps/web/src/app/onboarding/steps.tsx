@@ -164,7 +164,7 @@ export function GoalsStep({ t, d, embedded }: { t: T; embedded?: Embedded; d: { 
   );
 }
 
-export function BrandStep({ t, d, embedded }: { t: T; embedded?: Embedded; d: { styles: string[]; customStyle?: string; tone?: string; colors: string[]; doNotSay?: string; ctas?: string; hashtags?: string } }) {
+export function BrandStep({ t, d, embedded }: { t: T; embedded?: Embedded; d: { styles: string[]; customStyle?: string; tone?: string; colors: string[]; doNotSay?: string; ctas?: string; hashtags?: string; holidays: string[] } }) {
   const [state, action] = useActionState(saveBrandStep, null);
   return (
     <StepShell title={t.brand.title} subtitle={t.brand.subtitle} embedded={embedded}>
@@ -187,6 +187,11 @@ export function BrandStep({ t, d, embedded }: { t: T; embedded?: Embedded; d: { 
           <TextArea label={t.brand.doNotSay} name="doNotSay" hint={t.brand.doNotSayHint} defaultValue={d.doNotSay} />
         </div>
         <Field label={t.brand.hashtags} name="hashtags" hint={t.brand.hashtagsHint} dir="ltr" defaultValue={d.hashtags} />
+        <div className="flex flex-col gap-2">
+          <Label>{t.brand.holidays}</Label>
+          <ChipGroup name="holidays" options={Object.entries(t.brand.holidayOptions).map(([value, label]) => ({ value, label }))} defaultValue={d.holidays} />
+          <p className="text-xs text-muted">{t.brand.holidaysHint}</p>
+        </div>
         <Footer t={t} step={4} embedded={embedded} />
       </form>
     </StepShell>

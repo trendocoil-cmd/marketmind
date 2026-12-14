@@ -48,6 +48,7 @@ export const AutofillSchema = z.object({
   customerPains: strs.describe("3-6 needs/pains, one short line each"),
   marketingGoals: z.array(z.enum(GOALS)).describe("1-3 most relevant goals"),
   uniqueSellingPoints: strs.describe("2-5 differentiators"),
+  holidayCommunities: z.array(z.enum(["jewish", "muslim", "christian", "druze"])).describe("Whose religious holidays this business's customers celebrate, from its location and audience (a mixed town can have several)"),
   summary: str.describe("One paragraph: who they are, who they serve, how they should sound"),
   sources: strs.describe("URLs actually used"),
 });
@@ -235,6 +236,7 @@ export function mergeAutofill(p: BusinessProfile | null, r: AutofillResult, extr
   if (emptyList(p?.doNotSay)) out.doNotSay = clean(r.doNotSay, 6, 80);
   if (emptyList(p?.preferredHashtags)) out.preferredHashtags = clean(r.preferredHashtags.map((h) => h.replace(/^#+/, "").replace(/\s+/g, "")), 15, 40);
   if (emptyList(p?.marketingGoals)) out.marketingGoals = [...new Set(r.marketingGoals)].slice(0, 3);
+  if (emptyList(p?.holidayCommunities) && r.holidayCommunities.length) out.holidayCommunities = [...new Set(r.holidayCommunities)];
   if (emptyList(p?.uniqueSellingPoints)) out.uniqueSellingPoints = clean(r.uniqueSellingPoints, 5, 160);
 
   const untouched = audienceUntouched(p);
@@ -355,7 +357,7 @@ function autofillFixture(lang: string): AutofillResult {
     doNotSay: he ? ["הכי זול בארץ"] : ["Cheapest in town"], preferredHashtags: ["smallbusiness"],
     audienceDescription: he ? "לקוחות מקומיים שמחפשים שירות אמין" : "Local customers looking for a reliable service",
     audienceAgeMin: 25, audienceAgeMax: 55, audienceGender: "all", audienceType: "B2C",
-    audienceRegions: [], audienceInterests: [], customerPains: [], marketingGoals: ["more_messages", "brand_awareness"], businessDescription: "", services: [],
+    audienceRegions: [], audienceInterests: [], customerPains: [], marketingGoals: ["more_messages", "brand_awareness"], businessDescription: "", services: [], holidayCommunities: [],
     uniqueSellingPoints: [], summary: "", sources: [],
   };
 }

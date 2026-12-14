@@ -8,6 +8,7 @@ const { signUp } = await import("./auth");
 const { createBusiness, updateProfile } = await import("./business");
 const { startTrial } = await import("./billing");
 const { queueDueProduction } = await import("./content/just-in-time");
+const { planUpcomingGreetings } = await import("./agents/planning");
 
 test("calendar ideas are produced just-in-time, not in bulk", { timeout: 90_000 }, async () => {
   const user = await signUp({ email: `jit+${Date.now()}@example.com`, password: "Secret123", name: "Jit Test", locale: "he" });
@@ -37,4 +38,20 @@ test("calendar ideas are produced just-in-time, not in bulk", { timeout: 90_000 
   assert.ok(untouched.every((r) => r.status === "IDEA"), "ideas outside their lead window stay ideas");
   // A second sweep doesn't produce anything twice.
   assert.equal((await queueDueProduction(new Date(), { businessId: biz.id })).queued, 0);
+});
+
+test("holiday greetings are planned for the business's own holidays", { timeout: 30_000 }, async () => {
+  const user = await signUp({ email: `hol+${Date.now()}@example.com`, password: "Secret123", name: "Hol Test", locale: "ar" });
+  const biz = await createBusiness(user.id, { name: "Sweets Nazareth", industry: "Sweets", city: "Nazareth", languages: ["ar"], description: "Family sweets shop in Nazareth making knafeh and holiday sweets." });
+  await updateProfile(biz.id, { products: [{ name: "Knafeh" }], holidayCommunities: ["christian", "muslim"], contentLanguage: "ar" });
+  const now = new Date();
+  // Look a full year ahead so the test doesn't depend on today's date.
+  const added = await planUpcomingGreetings(biz.id, 365);
+  assert.ok(added > 3, `expected greetings, got ${added}`);
+  const items = await prisma.contentItem.findMany({ where: { businessId: biz.id, pillar: "holiday" }, select: { topic: true, scheduledAt: true } });
+  assert.ok(items.some((i) => i.topic!.includes("عيد الفطر")), "Eid al-Fitr greeting");
+  assert.ok(!items.some((i) => i.topic!.includes("حانوكا")), "no Hanukkah for this audience");
+  assert.ok(items.every((i) => i.scheduledAt! > now));
+  // Running again adds nothing.
+  assert.equal(await planUpcomingGreetings(biz.id, 365), 0);
 });

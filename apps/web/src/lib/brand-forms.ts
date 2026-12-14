@@ -28,6 +28,7 @@ export function brandDefaults(p: BusinessProfile | null) {
   return {
     styles: p?.brandStyles ?? [], customStyle: p?.customStyle ?? undefined, tone: p?.toneOfVoice ?? undefined, colors: p?.brandColors ?? [],
     doNotSay: p?.doNotSay.join("\n"), ctas: p?.preferredCtas.join("\n"), hashtags: p?.preferredHashtags.map((h) => `#${h}`).join(" "),
+    holidays: p?.holidayCommunities ?? [],
   };
 }
 

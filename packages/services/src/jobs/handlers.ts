@@ -3,7 +3,7 @@ import { prisma } from "@marketmind/db";
 import { assistantReply } from "../agents/assistant";
 import { runBrandAutofill } from "../agents/autofill";
 import { runInstagramAudit } from "../agents/instagram-audit";
-import { runBusinessResearch, runCalendarGeneration, runCompetitorResearch, runFirstPlan, runMonthlyStrategy } from "../agents/planning";
+import { runBusinessResearch, runCalendarGeneration, runCompetitorResearch, planUpcomingGreetings, runFirstPlan, runMonthlyStrategy } from "../agents/planning";
 import { createAgentRun } from "../agents/run";
 import { collectAll, fetchAccountMetrics, fetchContentMetrics, generateMonthlyReport, learnInsights } from "../analytics";
 import { processRenewals, renewSubscription } from "../billing";
@@ -122,7 +122,7 @@ export const handlers: { [N in JobName]: Handler<N> } = {
   "cron.renewSubscriptions": h(async () => processRenewals()),
   "cron.collectAnalytics": h(async () => collectAll()),
   "cron.produceDue": h(async () => queueDueProduction()),
-  "cron.monthlyCycle": h(async () => {
+  "cron.monthlyCycle": h(async (_d, ctx) => {
     const businesses = await prisma.business.findMany({
       where: { deletedAt: null, suspendedAt: null, subscriptions: { some: { status: { in: ["ACTIVE", "TRIALING"] } } } },
       select: { id: true, timezone: true, autoNextMonthPlan: true },
@@ -130,6 +130,8 @@ export const handlers: { [N in JobName]: Handler<N> } = {
     let planned = 0;
     let reports = 0;
     for (const b of businesses) {
+      // Holiday greetings for the coming days (produced just-in-time like any planned idea).
+      await planUpcomingGreetings(b.id).catch((e) => ctx.log.warn("greetings.failed", { businessId: b.id, error: (e as Error).message }));
       const today = new Intl.DateTimeFormat("en-CA", { timeZone: b.timezone, day: "2-digit" }).format(new Date());
       const thisMonth = monthKey(new Date(), b.timezone);
       if (today === "25" && b.autoNextMonthPlan) {

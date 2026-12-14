@@ -74,6 +74,7 @@ export default defineMessages({
     brand: {
       title: "איך המותג שלכם נראה ומרגיש?",
       subtitle: "הסגנון והטון ישמשו בכל פוסט, תמונה ו-Reel.",
+      holidays: "חגים שאתם מציינים", holidayOptions: { jewish: "חגים יהודיים", muslim: "חגים מוסלמיים", christian: "חגים נוצריים", druze: "חגים דרוזיים" }, holidaysHint: "ה-AI יכין ברכת חג לכל חג שסימנתם (וחגים כלליים כמו ראש השנה האזרחית), ולא יפרסם קידום בימי זיכרון.",
       styles: "סגנון", styleOptions: { modern: "מודרני", luxury: "יוקרתי", young: "צעיר", professional: "מקצועי", funny: "מצחיק", minimal: "מינימליסטי", warm: "חם ומשפחתי", bold: "נועז" },
       tone: "טון דיבור", toneOptions: { friendly: "חברי וקליל", professional: "מקצועי ואמין", inspiring: "מעורר השראה", humorous: "הומוריסטי", luxury: "יוקרתי ומאופק" },
       colors: "צבעי המותג", addColor: "הוספת צבע",
@@ -193,6 +194,7 @@ export default defineMessages({
     brand: {
       title: "How does your brand look and feel?",
       subtitle: "Style and tone are applied to every post, image and Reel.",
+      holidays: "Holidays you celebrate", holidayOptions: { jewish: "Jewish holidays", muslim: "Muslim holidays", christian: "Christian holidays", druze: "Druze holidays" }, holidaysHint: "The AI prepares a greeting for every holiday you mark (plus general ones like New Year) and never posts promotions on memorial days.",
       styles: "Style", styleOptions: { modern: "Modern", luxury: "Luxury", young: "Young", professional: "Professional", funny: "Funny", minimal: "Minimal", warm: "Warm & family", bold: "Bold" },
       tone: "Tone of voice", toneOptions: { friendly: "Friendly & light", professional: "Professional & trustworthy", inspiring: "Inspiring", humorous: "Humorous", luxury: "Luxurious & restrained" },
       colors: "Brand colors", addColor: "Add color",
@@ -312,6 +314,7 @@ export default defineMessages({
     brand: {
       title: "كيف تبدو علامتك وما إحساسها؟",
       subtitle: "يُطبَّق الأسلوب والنبرة على كل منشور وصورة وريل.",
+      holidays: "الأعياد التي تحتفلون بها", holidayOptions: { jewish: "أعياد يهودية", muslim: "أعياد إسلامية", christian: "أعياد مسيحية", druze: "أعياد درزية" }, holidaysHint: "سيجهّز الذكاء الاصطناعي تهنئة لكل عيد تختارونه (والمناسبات العامة مثل رأس السنة)، ولن ينشر ترويجًا في أيام الذكرى.",
       styles: "الأسلوب", styleOptions: { modern: "عصري", luxury: "فاخر", young: "شبابي", professional: "احترافي", funny: "مرح", minimal: "بسيط", warm: "دافئ وعائلي", bold: "جريء" },
       tone: "نبرة الصوت", toneOptions: { friendly: "ودود وخفيف", professional: "احترافي وموثوق", inspiring: "ملهم", humorous: "فكاهي", luxury: "فاخر ورصين" },
       colors: "ألوان العلامة", addColor: "إضافة لون",
