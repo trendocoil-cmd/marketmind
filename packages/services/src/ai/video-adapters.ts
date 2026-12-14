@@ -196,11 +196,26 @@ export function geminiOmniVideo(cfg: ProviderRuntimeConfig): VideoProvider {
 
 const HEYGEN_BASE = "https://api.heygen.com/v3";
 
+// Stock presenters (Avatar 6 "looks", portrait framing) offered to businesses; the first of each is the default.
+export const HEYGEN_PRESENTERS = {
+  female: [
+    { id: "e692d852ad954ab1921abe69f5b0969e", name: "Mabel" },
+    { id: "e743e1875f3846b5bc858eb02cb4fb57", name: "Reem" },
+  ],
+  male: [
+    { id: "f38ecd53efa64ba28106d4e6067dc395", name: "Gareth" },
+    { id: "0820f36ea67d4c1c8b2351107340ee3d", name: "Landon" },
+  ],
+} as const;
+
+const HEYGEN_AUDIO_EXT: Record<string, string> = { "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/wav": "wav", "audio/x-wav": "wav", "audio/mp4": "m4a" };
+
 export function heygenPresenter(cfg: ProviderRuntimeConfig): PresenterProvider {
   const apiKey = cfg.apiKey;
-  const avatarId = cfg.config?.avatarId as string | undefined;
-  const voices = (cfg.config?.voices as Record<string, string> | undefined) ?? {};
-  const engine = cfg.config?.engine as string | undefined;
+  const avatarId = (cfg.config?.avatarId as string | undefined) || HEYGEN_PRESENTERS.female[0].id;
+  const voices = (cfg.config?.voices as Record<string, string | undefined> | undefined) ?? {};
+  // Avatar 6 Turbo: $0.05/s at 1080p, the newest engine the stock looks support.
+  const engine = (cfg.config?.engine as string | undefined) || "heygen-avatar-6-turbo";
   const headers = () => {
     if (!apiKey) throw new AppError("AI_NO_PROVIDER", "HeyGen has no API key", { retryable: false });
     return { "x-api-key": apiKey, "content-type": "application/json", accept: "application/json" };
@@ -210,19 +225,32 @@ export function heygenPresenter(cfg: ProviderRuntimeConfig): PresenterProvider {
     displayName: "HeyGen (AI presenter)",
     async submit(req) {
       const avatar = req.avatarId ?? avatarId;
-      const voice = voices[req.language] ?? voices.default;
-      if (!avatar || !voice) throw new AppError("AI_NO_PROVIDER", "HeyGen needs config.avatarId and config.voices", { retryable: false });
+      // Own narration first: HeyGen has no stock Hebrew voices, and this keeps one brand voice across every scene.
+      let speech: Record<string, unknown>;
+      if (req.audio) {
+        const ext = HEYGEN_AUDIO_EXT[req.audio.mimeType] ?? "mp3";
+        const form = new FormData();
+        form.append("file", new Blob([Buffer.from(req.audio.data)], { type: req.audio.mimeType }), `narration.${ext}`);
+        const up = await fetch(`${HEYGEN_BASE}/assets`, { method: "POST", headers: { "x-api-key": headers()["x-api-key"] }, body: form, signal: AbortSignal.timeout(60_000) });
+        if (!up.ok) throw await vendorError("HeyGen upload", up);
+        const asset = ((await up.json()) as { data?: { asset_id?: string } }).data?.asset_id;
+        if (!asset) throw new AppError("AI_PROVIDER_ERROR", "HeyGen returned no asset_id");
+        speech = { audio_asset_id: asset };
+      } else {
+        // No voice configured → HeyGen speaks with the avatar's default voice.
+        const voice = voices[req.language] ?? voices.default;
+        speech = { script: req.script.slice(0, 5000), ...(voice ? { voice_id: voice } : {}) };
+      }
       const res = await fetch(`${HEYGEN_BASE}/videos`, {
         method: "POST",
         headers: headers(),
         body: JSON.stringify({
           type: "avatar",
           avatar_id: avatar,
-          script: req.script.slice(0, 5000),
-          voice_id: voice,
+          ...speech,
           aspect_ratio: req.aspectRatio,
           resolution: "1080p",
-          ...(engine ? { engine: { type: engine } } : {}),
+          engine: { type: engine },
         }),
         signal: AbortSignal.timeout(60_000),
       });
@@ -241,7 +269,7 @@ export function heygenPresenter(cfg: ProviderRuntimeConfig): PresenterProvider {
       const d = (raw.data ?? raw) as { status?: string; video_url?: string; duration?: number; failure_message?: string };
       if (d.status === "completed" && d.video_url) return { state: "succeeded", result: { url: d.video_url, mimeType: "video/mp4", durationSec: d.duration } };
       if (d.status === "failed") return { state: "failed", error: d.failure_message ?? "HeyGen failed" };
-      return { state: d.status === "pending" ? "pending" : "running" };
+      return { state: d.status === "pending" || d.status === "waiting" ? "pending" : "running" };
     },
   };
 }

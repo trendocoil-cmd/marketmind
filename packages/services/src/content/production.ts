@@ -142,6 +142,8 @@ interface RenderScene {
   durationSec: number;
   mediaId?: string;
   voiceMediaId?: string;
+  /** Narration the AI presenter lip-syncs to (kept apart from voiceMediaId, which the composer lays over the clip). */
+  presenterAudioMediaId?: string;
   subtitle: string;
   headline: string;
 }
@@ -216,12 +218,14 @@ async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, 
       if (images.length) scene.mediaId = images[im++ % images.length]!.id;
       else scene.source = "ai_video";
     }
-    // Voiceover (presenter scenes speak for themselves). Scene stretches to fit the spoken line.
-    if (voiceOn && scene.source !== "presenter" && s.voiceover.trim()) {
+    // Voiceover in the business's voice. Scene stretches to fit the spoken line. Presenter scenes get the same
+    // voice as narration for the avatar to lip-sync, so the brand sounds the same with or without a presenter.
+    if (voiceOn && s.voiceover.trim()) {
       try {
         const { audio } = await synthesizeVoice({ businessId: b.business.id, agent: "REEL_CREATOR", operation: "reel.voice", agentRunId }, { text: s.voiceover.slice(0, 600), language: b.locale });
         const file = await saveGenerated(b.business.id, audio, `reel-${item.id}-voice-${i}`, ["reel", "voice"]);
-        scene.voiceMediaId = file.id;
+        if (scene.source === "presenter") scene.presenterAudioMediaId = file.id;
+        else scene.voiceMediaId = file.id;
         const len = await withTempFile(await readMediaBytes(file), ".mp3", (p) => mediaDuration(p));
         if (len) scene.durationSec = Math.min(SCENE_MAX + 3, Math.max(scene.durationSec, Math.round((len + 0.4) * 10) / 10));
       } catch (err) {
@@ -254,7 +258,9 @@ async function startReelRender(b: BrandBrain, item: ContentItem, version: Conten
     const ctx = { businessId, agent: "REEL_CREATOR" as const, agentRunId };
     try {
       if (scene.source === "presenter") {
-        const job = await submitPresenter({ ...ctx, operation: "reel.presenter" }, { script: script.scenes[i]!.voiceover || script.voiceoverScript, language: b.locale, aspectRatio: "9:16" });
+        const narration = scene.presenterAudioMediaId ? await prisma.mediaFile.findFirst({ where: { id: scene.presenterAudioMediaId, businessId } }) : null;
+        const audio = narration ? { data: await readMediaBytes(narration), mimeType: narration.mimeType } : undefined;
+        const job = await submitPresenter({ ...ctx, operation: "reel.presenter" }, { script: script.scenes[i]!.voiceover || script.voiceoverScript, language: b.locale, aspectRatio: "9:16", audio });
         jobs.push({ scene: i, kind: "PRESENTER", providerKey: job.providerKey, jobId: job.jobId, charged: { op: "video.presenter", units: 1 } });
         continue;
       }

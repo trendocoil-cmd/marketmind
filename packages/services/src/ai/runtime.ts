@@ -44,7 +44,7 @@ const ENV_MODEL: Record<string, string | undefined> = { higgsfield: process.env.
 /** Optional vendor settings from env (the Admin Panel's JSON config takes precedence when a DB row exists). */
 function envConfig(key: string): Record<string, unknown> | undefined {
   const e = process.env;
-  if (key === "heygen") return { avatarId: e.HEYGEN_AVATAR_ID, voices: { he: e.HEYGEN_VOICE_HE, en: e.HEYGEN_VOICE_EN, ar: e.HEYGEN_VOICE_AR, default: e.HEYGEN_VOICE_HE || e.HEYGEN_VOICE_EN } };
+  if (key === "heygen") return { avatarId: e.HEYGEN_AVATAR_ID, engine: e.HEYGEN_ENGINE, voices: { he: e.HEYGEN_VOICE_HE, en: e.HEYGEN_VOICE_EN, ar: e.HEYGEN_VOICE_AR, default: e.HEYGEN_VOICE_HE || e.HEYGEN_VOICE_EN } };
   if (key === "elevenlabs") return { voices: { default: e.ELEVENLABS_VOICE_ID, he_male: e.ELEVENLABS_VOICE_ID_MALE, en_male: e.ELEVENLABS_VOICE_ID_MALE, ar_male: e.ELEVENLABS_VOICE_ID_MALE } };
   return undefined;
 }

@@ -131,6 +131,8 @@ export interface PresenterRequest {
   script: string;
   language: "he" | "en" | "ar";
   avatarId?: string;
+  /** Pre-recorded narration (e.g. the business's ElevenLabs voice). The avatar lip-syncs to it and `script` is not spoken. */
+  audio?: { data: Uint8Array; mimeType: string };
   backgroundUrl?: string;
   aspectRatio: "9:16" | "1:1";
 }
