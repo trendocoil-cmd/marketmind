@@ -40,11 +40,44 @@ const KIND: Record<string, Record<Locale, string>> = {
 const fill = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
 const digits = (p: string) => p.replace(/[^\d]/g, "");
 
-export async function sendApprovalRequest(approvalId: string): Promise<void> {
-  const approval = await prisma.approval.findUnique({
+/**
+ * The approval template registered with Meta (one name, one body per language). Meta only lets a business start a
+ * conversation with an approved template; free-form messages (media + buttons) are allowed for 24h after the owner
+ * last wrote to us. Button order matters: payloads are attached per send in this order.
+ * Register with: npm run whatsapp:templates -w @marketmind/services
+ */
+export const APPROVAL_TEMPLATE = {
+  name: process.env.WHATSAPP_APPROVAL_TEMPLATE ?? "content_approval",
+  actions: ["approve", "change", "show", "reject"] as const,
+  body: {
+    he: "שלום {{1}} 👋\nהכנו עבורך {{2}} חדש לפרסום ב-{{3}}:\n\n{{4}}\n\nמה תרצו לעשות?",
+    en: "Hi {{1}} 👋\nWe prepared a new {{2}} for you, scheduled for {{3}}:\n\n{{4}}\n\nWhat would you like to do?",
+    ar: "مرحبًا {{1}} 👋\nجهّزنا لك {{2}} جديدًا للنشر في {{3}}:\n\n{{4}}\n\nشو بتحب نعمل؟",
+  } satisfies Record<Locale, string>,
+  buttons: {
+    he: ["אישור", "בקשת שינוי", "הצגת התוכן", "דחייה"],
+    en: ["Approve", "Request change", "View", "Reject"],
+    ar: ["موافقة", "طلب تعديل", "عرض المحتوى", "رفض"],
+  } satisfies Record<Locale, string[]>,
+  example: {
+    he: ["דנה", "פוסט", "יום ה׳, 18 בדצמ׳, 10:00", "קפה חדש בתפריט! בואו לטעום ☕"],
+    en: ["Dana", "post", "Thu, 18 Dec, 10:00", "New coffee on the menu! Come taste it ☕"],
+    ar: ["رنا", "منشور", "الخميس، 18 ديسمبر، 10:00", "قهوة جديدة عنّا! تعالوا جرّبوها ☕"],
+  } satisfies Record<Locale, string[]>,
+};
+
+/** Meta allows free-form (non-template) messages for 24h after the user's last message; keep a safety margin. */
+const WINDOW_MS = 23 * 3600_000;
+
+async function loadApproval(approvalId: string) {
+  return prisma.approval.findUnique({
     where: { id: approvalId },
     include: { contentItem: { include: { business: { include: { members: { where: { role: "OWNER" }, include: { user: true } } } } } }, version: { include: { media: { include: { media: true }, orderBy: { position: "asc" } } } } },
   });
+}
+
+export async function sendApprovalRequest(approvalId: string, opts: { forceInteractive?: boolean } = {}): Promise<void> {
+  const approval = await loadApproval(approvalId);
   if (!approval || approval.decision !== "PENDING") return;
   const item = approval.contentItem;
   const business = item.business;
@@ -54,26 +87,36 @@ export async function sendApprovalRequest(approvalId: string): Promise<void> {
   if (!owner || !phone) return;
   const L = owner.locale;
   const main = approval.version.media.find((m) => m.role === "main")?.media;
-  const text = [
-    fill(T.greeting[L], { name: owner.name?.split(" ")[0] ?? "" }),
-    fill(T.ready[L], { kind: KIND[item.type]![L], when: formatWhen(item.scheduledAt, business.timezone, L) }),
-    "",
-    (approval.version.caption ?? "").slice(0, 600),
-    "",
-    T.options[L],
-  ].join("\n");
-  const res = await whatsAppSender().send({
-    to: phone,
-    text,
-    mediaUrl: main ? await mediaUrl(main, 86400) : undefined,
-    mediaType: main?.kind === "VIDEO" ? "video" : "image",
-    buttons: [
-      { id: `approve:${approval.id}`, title: T.approve[L] },
-      { id: `change:${approval.id}`, title: T.change[L] },
-      { id: `reject:${approval.id}`, title: T.reject[L] },
-    ],
-  });
-  await prisma.approvalMessage.create({ data: { approvalId, author: "SYSTEM", channel: "WHATSAPP", body: text, meta: { waMessageId: res.id } } });
+  const firstName = owner.name?.split(" ")[0] ?? "";
+  const kind = KIND[item.type]![L];
+  const when = formatWhen(item.scheduledAt, business.timezone, L);
+  const caption = (approval.version.caption ?? "").slice(0, 600);
+  const text = [fill(T.greeting[L], { name: firstName }), fill(T.ready[L], { kind, when }), "", caption, "", T.options[L]].join("\n");
+  const windowOpen = opts.forceInteractive || (owner.whatsappInboundAt && Date.now() - owner.whatsappInboundAt.getTime() < WINDOW_MS);
+
+  const res = windowOpen
+    ? await whatsAppSender().send({
+        to: phone,
+        text,
+        mediaUrl: main ? await mediaUrl(main, 86400) : undefined,
+        mediaType: main?.kind === "VIDEO" ? "video" : "image",
+        buttons: [
+          { id: `approve:${approval.id}`, title: T.approve[L] },
+          { id: `change:${approval.id}`, title: T.change[L] },
+          { id: `reject:${approval.id}`, title: T.reject[L] },
+        ],
+      })
+    : await whatsAppSender().send({
+        to: phone,
+        text,
+        template: {
+          name: APPROVAL_TEMPLATE.name,
+          language: L,
+          variables: [firstName || "🙂", kind, when, caption || kind],
+          buttonPayloads: APPROVAL_TEMPLATE.actions.map((a) => `${a}:${approval.id}`),
+        },
+      });
+  await prisma.approvalMessage.create({ data: { approvalId, author: "SYSTEM", channel: "WHATSAPP", body: text, meta: { waMessageId: res.id, template: !windowOpen } } });
 }
 
 const APPROVE_WORDS = /^(1|מאשר|מאשרת|אישור|מאושר|כן|approve|approved|yes|ok|👍|موافق|موافقة|نعم)$/i;
@@ -88,6 +131,7 @@ export async function handleInbound(msg: WhatsAppInbound): Promise<void> {
     log.warn("inbound.unknown_sender", { from: `…${from.slice(-4)}` });
     return;
   }
+  await prisma.user.update({ where: { id: user.id }, data: { whatsappInboundAt: new Date() } });
   const L = user.locale;
   const reply = (text: string) => whatsAppSender().send({ to: msg.from, text }).catch(() => undefined);
 
@@ -110,6 +154,11 @@ export async function handleInbound(msg: WhatsAppInbound): Promise<void> {
 
   const awaitingChangeText = approval.messages[0]?.author === "SYSTEM" && (approval.messages[0]?.meta as { awaitingChange?: boolean } | null)?.awaitingChange;
 
+  if (action === "show") {
+    // The template carries only text; now that the owner replied (24h window open), send the media with buttons.
+    await sendApprovalRequest(approval.id, { forceInteractive: true });
+    return;
+  }
   if (action === "approve" || (!awaitingChangeText && APPROVE_WORDS.test(text))) {
     await approveContent(actor, approval.contentItemId);
     await reply(T.approved[L]);

@@ -15,6 +15,8 @@ function s3Storage(): StorageProvider {
   const client = new S3Client({
     region: process.env.S3_REGION ?? "auto",
     endpoint: process.env.S3_ENDPOINT || undefined,
+    // Supabase Storage and MinIO need path-style URLs (bucket in the path, not the hostname).
+    forcePathStyle: process.env.S3_FORCE_PATH_STYLE === "true" || /supabase\.co/.test(process.env.S3_ENDPOINT ?? ""),
     credentials: {
       accessKeyId: process.env.S3_ACCESS_KEY_ID ?? "",
       secretAccessKey: process.env.S3_SECRET_ACCESS_KEY ?? "",

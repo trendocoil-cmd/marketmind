@@ -9,7 +9,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node --test --import tsx --env-file=../../.env src/**/*.test.ts",
-    "demo:data": "tsx --env-file=../../.env scripts/demo-data.ts"
+    "demo:data": "tsx --env-file=../../.env scripts/demo-data.ts",
+    "whatsapp:templates": "tsx --env-file=../../.env scripts/whatsapp-templates.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

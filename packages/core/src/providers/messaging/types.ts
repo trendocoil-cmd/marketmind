@@ -28,7 +28,13 @@ export interface WhatsAppMessage {
   mediaType?: "image" | "video";
   buttons?: WhatsAppButton[];
   /** Approved template name — required by Meta for business-initiated messages outside the 24h window. */
-  template?: { name: string; language: string; variables: string[] };
+  template?: {
+    name: string;
+    language: string;
+    variables: string[];
+    /** Per-send payloads of the template's quick-reply buttons, in button order. */
+    buttonPayloads?: string[];
+  };
 }
 
 /** Normalized inbound WhatsApp message (for the approval-by-WhatsApp flow). */
@@ -57,7 +63,7 @@ export const consoleEmail: EmailSender = {
 export const consoleWhatsApp: WhatsAppSender = {
   key: "console",
   async send(msg) {
-    console.log(`\n💬 [whatsapp:console] to=${msg.to}\n${msg.text}\n${msg.buttons?.map((b) => `[${b.title}]`).join(" ") ?? ""}\n`);
+    console.log(`\n💬 [whatsapp:console] to=${msg.to}${msg.template ? ` template=${msg.template.name}/${msg.template.language}` : ""}\n${msg.text}\n${msg.buttons?.map((b) => `[${b.title}]`).join(" ") ?? ""}\n`);
     return { id: `console_${Date.now()}` };
   },
 };

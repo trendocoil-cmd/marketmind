@@ -19,6 +19,12 @@ const resendEmail: EmailSender = {
   },
 };
 
+/** Template parameters may not contain newlines, tabs or 4+ consecutive spaces (Meta rejects the send). */
+export function templateParam(text: string, max = 700): string {
+  const flat = text.replace(/[\r\n\t]+/g, " · ").replace(/ {2,}/g, " ").replace(/^( · )+|( · )+$/g, "").trim();
+  return (flat.length > max ? `${flat.slice(0, max - 1)}…` : flat) || "-";
+}
+
 /** Meta WhatsApp Cloud API. Business-initiated messages outside the 24h window require an approved template. */
 const metaWhatsApp: WhatsAppSender = {
   key: "meta",
@@ -32,7 +38,14 @@ const metaWhatsApp: WhatsAppSender = {
     if (msg.template) {
       body = {
         messaging_product: "whatsapp", to, type: "template",
-        template: { name: msg.template.name, language: { code: msg.template.language }, components: [{ type: "body", parameters: msg.template.variables.map((text) => ({ type: "text", text })) }] },
+        template: {
+          name: msg.template.name,
+          language: { code: msg.template.language },
+          components: [
+            { type: "body", parameters: msg.template.variables.map((text) => ({ type: "text", text: templateParam(text) })) },
+            ...(msg.template.buttonPayloads ?? []).map((payload, index) => ({ type: "button", sub_type: "quick_reply", index: String(index), parameters: [{ type: "payload", payload }] })),
+          ],
+        },
       };
     } else if (msg.buttons?.length) {
       body = {

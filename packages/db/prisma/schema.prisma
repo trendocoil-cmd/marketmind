@@ -295,6 +295,8 @@ model User {
   avatarUrl       String?
   phone           String?
   locale          Locale     @default(he)
+  /// Last inbound WhatsApp message: Meta allows free-form messages only within 24h of it; otherwise an approved template.
+  whatsappInboundAt DateTime?
   timezone        String     @default("Asia/Jerusalem")
   systemRole      SystemRole @default(USER)
   status          UserStatus @default(ACTIVE)

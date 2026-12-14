@@ -43,6 +43,8 @@ const nextConfig: NextConfig = {
   // The product is almost entirely per-user/dynamic; we opt into caching explicitly where it helps.
   cacheComponents: false,
   poweredByHeader: false,
+  // `npm run dev:public` serves dev through a Cloudflare quick tunnel (for Meta callbacks/webhooks).
+  allowedDevOrigins: ["*.trycloudflare.com"],
   serverExternalPackages: ["bullmq", "ioredis", "pg", "@node-rs/argon2", "sharp"],
   images: {
     remotePatterns: [
