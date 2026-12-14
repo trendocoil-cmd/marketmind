@@ -1,5 +1,6 @@
 "use client";
 
+import { brand } from "@marketmind/core";
 import { LayoutDashboard, LogIn, Menu, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -38,17 +39,17 @@ export function SiteHeader({ signedIn }: { signedIn: boolean }) {
             {open ? <X className="size-5" /> : <Menu className="size-5" />}
           </button>
         </div>
-        <Link href="/" aria-label="Home" onClick={() => setOpen(false)} className="max-[380px]:[&_.text-lg]:text-base">
-          <Logo />
+        <Link href="/" onClick={() => setOpen(false)} className="text-lg font-semibold tracking-tight max-[380px]:text-base" dir="ltr">
+          {brand.name}
         </Link>
         <div className="flex items-center justify-end gap-1.5">
-          <LanguageMenu />
+          <LanguageMenu plain />
           {signedIn ? (
-            <Link href="/app" aria-label={dict.nav.dashboard} className="grid size-9 place-items-center rounded-xl bg-foreground text-background shadow-soft">
+            <Link href="/app" aria-label={dict.nav.dashboard} className="grid size-9 place-items-center rounded-xl text-foreground transition hover:bg-surface-muted">
               <LayoutDashboard className="size-5" strokeWidth={1.8} />
             </Link>
           ) : (
-            <Link href="/login" aria-label={dict.common.login} className="grid size-9 place-items-center rounded-xl bg-foreground text-background shadow-soft">
+            <Link href="/login" aria-label={dict.common.login} className="grid size-9 place-items-center rounded-xl text-foreground transition hover:bg-surface-muted">
               <LogIn className="size-5 rtl:-scale-x-100" strokeWidth={1.8} />
             </Link>
           )}

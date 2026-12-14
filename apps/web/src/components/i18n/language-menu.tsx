@@ -9,7 +9,7 @@ import { LOCALES, LOCALE_LABELS } from "@/i18n/config";
 import { cn } from "@/lib/cn";
 
 /** Icon-only language picker (globe) with a small popover menu. */
-export function LanguageMenu({ className }: { className?: string }) {
+export function LanguageMenu({ className, plain = false }: { className?: string; plain?: boolean }) {
   const { locale, dict } = useI18n();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -34,7 +34,10 @@ export function LanguageMenu({ className }: { className?: string }) {
         aria-expanded={open}
         disabled={pending}
         onClick={() => setOpen((v) => !v)}
-        className="grid size-9 place-items-center rounded-xl border border-border bg-surface text-foreground shadow-soft transition hover:bg-surface-muted disabled:opacity-50"
+        className={cn(
+          "grid size-9 place-items-center rounded-xl text-foreground transition hover:bg-surface-muted disabled:opacity-50",
+          !plain && "border border-border bg-surface shadow-soft",
+        )}
       >
         <Globe className="size-5" strokeWidth={1.8} />
       </button>
