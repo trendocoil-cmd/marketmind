@@ -19,9 +19,9 @@ export default async function SignupPage({ searchParams }: PageProps<"/signup">)
   const [before, after] = t.signup.agree.split("{terms}");
   const [mid, end] = (after ?? "").split("{privacy}");
   return (
-    <div className="flex animate-fade-up flex-col gap-6">
+    <div className="flex animate-fade-up flex-col gap-5 sm:gap-6">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">{t.signup.title}</h1>
+        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{t.signup.title}</h1>
         <p className="mt-1.5 text-muted">{t.signup.subtitle}</p>
       </div>
       <GoogleButton label={t.google} orLabel={t.or} next={next ?? (plan ? `/onboarding?plan=${plan}` : undefined)} />

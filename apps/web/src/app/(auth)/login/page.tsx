@@ -15,9 +15,9 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const t = await getMessages("auth");
   const notice = sp.reset ? t.login.resetDone : sp.verified ? t.login.verified : sp.error === "google" ? undefined : undefined;
   return (
-    <div className="flex animate-fade-up flex-col gap-6">
+    <div className="flex animate-fade-up flex-col gap-5 sm:gap-6">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">{t.login.title}</h1>
+        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{t.login.title}</h1>
         <p className="mt-1.5 text-muted">{t.login.subtitle}</p>
       </div>
       {sp.error === "google" && <p role="alert" className="rounded-xl bg-red-50 px-3.5 py-3 text-sm text-red-800">{t.googleError}</p>}
