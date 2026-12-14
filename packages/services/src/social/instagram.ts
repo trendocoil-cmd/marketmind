@@ -12,6 +12,10 @@ const log = createLogger("instagram");
 const SCOPES = ["instagram_business_basic", "instagram_business_content_publish", "instagram_business_manage_insights", "instagram_business_manage_comments"];
 const GRAPH = "https://graph.instagram.com";
 
+/** Instagram Login uses its own app ID/secret (Meta app → Instagram → API setup), not the Meta app's. */
+const igAppId = () => process.env.INSTAGRAM_APP_ID || process.env.META_APP_ID || "";
+const igAppSecret = () => process.env.INSTAGRAM_APP_SECRET || process.env.META_APP_SECRET || "";
+
 function version() {
   return process.env.META_GRAPH_VERSION ?? "v23.0";
 }
@@ -52,12 +56,12 @@ async function waitForContainer(containerId: string, token: string, timeoutMs = 
 
 export const instagramProvider: SocialProvider = {
   platform: "INSTAGRAM",
-  isConfigured: () => Boolean(process.env.META_APP_ID && process.env.META_APP_SECRET),
+  isConfigured: () => Boolean(igAppId() && igAppSecret()),
 
   getAuthUrl(redirectUri) {
     const state = randomToken(24);
     const url = new URL("https://www.instagram.com/oauth/authorize");
-    url.searchParams.set("client_id", process.env.META_APP_ID ?? "");
+    url.searchParams.set("client_id", igAppId());
     url.searchParams.set("redirect_uri", redirectUri);
     url.searchParams.set("response_type", "code");
     url.searchParams.set("scope", SCOPES.join(","));
@@ -68,15 +72,15 @@ export const instagramProvider: SocialProvider = {
 
   async exchangeCode(code, redirectUri): Promise<ConnectedAccount[]> {
     const form = new URLSearchParams({
-      client_id: process.env.META_APP_ID ?? "",
-      client_secret: process.env.META_APP_SECRET ?? "",
+      client_id: igAppId(),
+      client_secret: igAppSecret(),
       grant_type: "authorization_code",
       redirect_uri: redirectUri,
       code: code.replace(/#_$/, ""),
     });
     const short = await graph<{ access_token: string; user_id: string | number; permissions?: string[] | string }>("https://api.instagram.com/oauth/access_token", { method: "POST", body: form });
     const long = await graph<{ access_token: string; expires_in: number }>(`${GRAPH}/access_token`, {
-      query: { grant_type: "ig_exchange_token", client_secret: process.env.META_APP_SECRET ?? "", access_token: short.access_token },
+      query: { grant_type: "ig_exchange_token", client_secret: igAppSecret(), access_token: short.access_token },
     });
     const me = await graph<{ user_id?: string; id: string; username: string; name?: string; profile_picture_url?: string; account_type?: string }>("me", {
       token: long.access_token,

@@ -13,7 +13,7 @@ const log = createLogger("social");
 
 let registered = false;
 
-/** Real Instagram when META_APP_ID/SECRET are set; the mock provider in development otherwise. */
+/** Real Instagram when INSTAGRAM_APP_ID/SECRET (or META_APP_ID/SECRET) are set; the mock provider in development otherwise. */
 export function ensureSocialProviders() {
   if (registered) return;
   registered = true;
