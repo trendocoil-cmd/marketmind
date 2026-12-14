@@ -11,6 +11,7 @@ import {
   type VideoRequest,
   type VoiceRequest,
   type PresenterRequest,
+  type TextRequest,
 } from "@marketmind/core";
 import { decrypt } from "@marketmind/core/crypto";
 import { resolveChain, withFallback, withTimeout, type ProviderRecord, type ResolvedProvider } from "@marketmind/core/providers/ai/registry";
@@ -146,16 +147,18 @@ export async function generateText(ctx: AICallContext, req: { system?: string; m
  */
 export async function generateJson<S extends z.ZodType>(
   ctx: AICallContext,
-  req: { system: string; prompt: string; schema: S; schemaName: string; maxTokens?: number; history?: ChatMessage[] },
+  req: { system: string; prompt: string; schema: S; schemaName: string; maxTokens?: number; history?: ChatMessage[]; web?: TextRequest["web"]; images?: TextRequest["images"]; timeoutMs?: number },
   fixture: () => z.infer<S>,
 ): Promise<{ data: z.infer<S>; providerKey: string }> {
   const jsonSchema = strictJsonSchema(z.toJSONSchema(req.schema, { target: "draft-7" }) as Record<string, unknown>);
-  const { value, providerKey } = await run("TEXT", ctx, 240_000, (p) =>
+  const { value, providerKey } = await run("TEXT", ctx, req.timeoutMs ?? 240_000, (p) =>
     p.generate({
       system: req.system,
       messages: [...(req.history ?? []), { role: "user", content: req.prompt }],
       maxTokens: req.maxTokens ?? 16000,
       jsonSchema: { name: req.schemaName, schema: jsonSchema },
+      web: req.web,
+      images: req.images,
     }),
   );
   if (providerKey === "mock") return { data: fixture(), providerKey };

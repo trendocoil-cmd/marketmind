@@ -48,7 +48,7 @@ export function ChipGroup({ name, options, defaultValue = [], multiple = true, m
 }
 
 export function ColorPicker({ name, defaultValue = [], addLabel, max = 6 }: { name: string; defaultValue?: string[]; addLabel: string; max?: number }) {
-  const [colors, setColors] = useState<string[]>(defaultValue.length ? defaultValue : ["#6D4AFF"]);
+  const [colors, setColors] = useState<string[]>(defaultValue);
   return (
     <div className="flex flex-wrap items-center gap-2">
       {colors.map((c, i) => (
@@ -61,7 +61,7 @@ export function ColorPicker({ name, defaultValue = [], addLabel, max = 6 }: { na
         </div>
       ))}
       {colors.length < max && (
-        <button type="button" onClick={() => setColors((cur) => [...cur, "#FF5C8A"])} className="h-11 rounded-xl border border-dashed border-border px-3 text-sm text-muted hover:border-brand hover:text-brand">
+        <button type="button" onClick={() => setColors((cur) => [...cur, cur.length ? "#FF5C8A" : "#6D4AFF"])} className="h-11 rounded-xl border border-dashed border-border px-3 text-sm text-muted hover:border-brand hover:text-brand">
           + {addLabel}
         </button>
       )}

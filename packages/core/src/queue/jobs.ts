@@ -32,6 +32,7 @@ export interface JobPayloads {
   "strategy.monthly": { businessId: string; month: string; agentRunId: string };
   "calendar.generate": { businessId: string; strategyId: string; agentRunId: string };
   "onboarding.firstPlan": { businessId: string; agentRunId: string };
+  "brand.autofill": { businessId: string; agentRunId: string };
   "content.generatePost": { businessId: string; contentItemId: string; agentRunId?: string };
   "content.revise": { businessId: string; contentItemId: string; approvalId?: string; request: string; userId?: string; regenerateVisual?: boolean };
   "content.generateMonth": { businessId: string; strategyId: string };
@@ -70,6 +71,7 @@ export const JOB_QUEUE: Record<JobName, QueueName> = {
   "strategy.monthly": QUEUES.ai,
   "calendar.generate": QUEUES.ai,
   "onboarding.firstPlan": QUEUES.ai,
+  "brand.autofill": QUEUES.ai,
   "content.generatePost": QUEUES.ai,
   "content.revise": QUEUES.ai,
   "content.generateMonth": QUEUES.ai,
@@ -97,6 +99,7 @@ export const RETRY: Partial<Record<JobName, { attempts: number; backoffMs: numbe
   "publish.content": { attempts: 3, backoffMs: 60_000 },
   "reel.render": { attempts: 3, backoffMs: 30_000 }, // each run polls once and re-enqueues itself while the render is in progress
   "reel.compose": { attempts: 2, backoffMs: 30_000 },
+  "brand.autofill": { attempts: 2, backoffMs: 20_000 }, // web search is billed per call: one retry only
   "notify.deliver": { attempts: 5, backoffMs: 15_000 },
   "billing.renew": { attempts: 3, backoffMs: 6 * 3600_000 },
 };

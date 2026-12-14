@@ -11,6 +11,8 @@ import { loc } from "@/lib/format";
 import { pricingPlans, trialDays } from "@/lib/public-data";
 import { getMembership } from "@/lib/session";
 import { assetItems, audienceDefaults, brandDefaults, businessDefaults, goalsDefaults } from "@/lib/brand-forms";
+import { latestAutofillRun } from "@marketmind/services/agents/autofill";
+import { AutofillPanel } from "./autofill-panel";
 import { AssetsStep, AudienceStep, BrandStep, BusinessStep, GoalsStep, PlanStep, SocialStep } from "./steps";
 
 export const metadata: Metadata = { title: "Onboarding" };
@@ -31,6 +33,9 @@ export default async function OnboardingPage({ searchParams }: PageProps<"/onboa
   const step = Number.isInteger(requested) && requested >= 1 && requested <= reached ? requested : reached;
   const business = m.business;
   const profile = business ? await prisma.businessProfile.findUnique({ where: { businessId: business.id } }) : null;
+  // Forms remount with fresh defaults once the AI auto-fill writes the profile.
+  const k = profile?.updatedAt.getTime();
+  const autofill = business && step >= 2 && step <= 4 ? await latestAutofillRun(business.id) : null;
 
   let content: React.ReactNode;
   switch (step) {
@@ -38,13 +43,13 @@ export default async function OnboardingPage({ searchParams }: PageProps<"/onboa
       content = <BusinessStep t={t} d={businessDefaults(business, profile)} />;
       break;
     case 2:
-      content = <AudienceStep t={t} d={audienceDefaults(profile)} />;
+      content = <AudienceStep key={k} t={t} d={audienceDefaults(profile)} />;
       break;
     case 3:
-      content = <GoalsStep t={t} d={goalsDefaults(profile)} />;
+      content = <GoalsStep key={k} t={t} d={goalsDefaults(profile)} />;
       break;
     case 4:
-      content = <BrandStep t={t} d={brandDefaults(profile)} />;
+      content = <BrandStep key={k} t={t} d={brandDefaults(profile)} />;
       break;
     case 5: {
       content = <AssetsStep t={t} assets={await assetItems(business!.id)} />;
@@ -79,6 +84,7 @@ export default async function OnboardingPage({ searchParams }: PageProps<"/onboa
           ))}
         </div>
       </div>
+      {business && step >= 2 && step <= 4 && <AutofillPanel t={t.autofill} run={autofill && { id: autofill.id, status: autofill.status }} />}
       <div className="rounded-3xl border border-border bg-surface p-5 shadow-soft sm:p-8">{content}</div>
     </div>
   );

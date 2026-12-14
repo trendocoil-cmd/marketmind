@@ -1,6 +1,7 @@
 import type { AppError, JobName, JobPayloads, Logger } from "@marketmind/core";
 import { prisma } from "@marketmind/db";
 import { assistantReply } from "../agents/assistant";
+import { runBrandAutofill } from "../agents/autofill";
 import { runBusinessResearch, runCalendarGeneration, runFirstPlan, runMonthlyStrategy } from "../agents/planning";
 import { createAgentRun } from "../agents/run";
 import { collectAll, fetchAccountMetrics, fetchContentMetrics, generateMonthlyReport, learnInsights } from "../analytics";
@@ -61,6 +62,9 @@ export const handlers: { [N in JobName]: Handler<N> } = {
     return res;
   }),
   "content.generateMonth": h(async (d) => generateMonth(d.businessId, d.strategyId)),
+  "brand.autofill": h(async (d) => {
+    await runBrandAutofill(d.businessId, d.agentRunId);
+  }),
   "onboarding.firstPlan": h(async (d) => {
     const plan = await runFirstPlan(d.businessId, d.agentRunId);
     // With a plan in place, kick off this month's strategy + calendar right away.

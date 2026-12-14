@@ -2,6 +2,7 @@
 
 import { AppError } from "@marketmind/core";
 import { prisma, type Locale, type Prisma } from "@marketmind/db";
+import { latestAutofillRun, startBrandAutofill } from "@marketmind/services/agents/autofill";
 import { startCheckout, startTrial } from "@marketmind/services/billing";
 import { completeOnboarding, createBusiness, removeBrandAsset, setOnboardingStep, updateBusinessInfo, updateProfile } from "@marketmind/services/business";
 import { getActiveSubscription } from "@marketmind/services/entitlements";
@@ -73,6 +74,8 @@ export const saveBusinessStep = formAction(
       contentLanguage: info.languages[0],
     });
     if (savedInSettings(d)) return;
+    // First pass through onboarding: let the Brand Manager pre-fill audience, goals and brand while the owner goes on.
+    if (!(await latestAutofillRun(businessId))) await startBrandAutofill(businessId).catch(() => undefined);
     await advance(businessId, 1);
   },
 );
@@ -146,6 +149,13 @@ export const saveBrandStep = formAction(
     await advance(m.business.id, 4);
   },
 );
+
+/** "Auto-fill with AI" button (onboarding + Settings → Brand Brain). Returns the run id to poll. */
+export const startAutofill = action(z.object({}), async () => {
+  const m = await onboardingCtx();
+  if (!m.business) throw new AppError("NOT_FOUND");
+  return { runId: await startBrandAutofill(m.business.id) };
+});
 
 export async function nextStep(from: number) {
   const m = await onboardingCtx();

@@ -34,6 +34,10 @@ export interface TextRequest {
   temperature?: number;
   /** When set, the adapter must return JSON matching this JSON-Schema in `json`. */
   jsonSchema?: { name: string; schema: Record<string, unknown> };
+  /** Let the model search and read the public web (vendor-side, so no fetch happens on our servers). */
+  web?: { maxSearches: number; maxFetches: number };
+  /** Images shown to the model with the last user message (e.g. the business logo). */
+  images?: { data: Uint8Array; mimeType: string }[];
   signal?: AbortSignal;
 }
 

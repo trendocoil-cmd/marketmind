@@ -31,23 +31,54 @@ export function anthropicText(cfg: ProviderRuntimeConfig): TextProvider {
     key: "anthropic",
     displayName: "Anthropic Claude",
     async generate(req) {
-      const response = await client.beta.messages.create(
-        {
-          model,
-          max_tokens: req.maxTokens ?? 16000,
-          // Stable system prompt first → prompt caching across the many calls for the same business.
-          system: req.system ? [{ type: "text", text: req.system, cache_control: { type: "ephemeral" } }] : undefined,
-          messages: req.messages.map((m) => ({ role: m.role, content: m.content })),
-          output_config: {
-            effort,
-            ...(req.jsonSchema ? { format: { type: "json_schema" as const, schema: req.jsonSchema.schema } } : {}),
-          },
-          // On a safety decline the API re-runs the request on a fallback model inside the same call.
-          betas: ["server-side-fallback-2026-07-01"],
-          fallbacks: "default",
-        },
-        { signal: req.signal },
+      const last = req.messages.length - 1;
+      const messages: Anthropic.Beta.Messages.BetaMessageParam[] = req.messages.map((m, i) =>
+        i === last && m.role === "user" && req.images?.length
+          ? {
+              role: "user",
+              content: [
+                ...req.images.map((img) => ({ type: "image" as const, source: { type: "base64" as const, media_type: img.mimeType as "image/png", data: Buffer.from(img.data).toString("base64") } })),
+                { type: "text" as const, text: m.content },
+              ],
+            }
+          : { role: m.role, content: m.content },
       );
+      const tools: Anthropic.Beta.Messages.BetaToolUnion[] | undefined = req.web
+        ? [
+            { type: "web_search_20260318", name: "web_search", max_uses: req.web.maxSearches },
+            { type: "web_fetch_20260318", name: "web_fetch", max_uses: req.web.maxFetches },
+          ]
+        : undefined;
+      let response!: Anthropic.Beta.Messages.BetaMessage;
+      const usage = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
+      // Server-side web tools can pause a long turn; resend with the partial turn to let it finish.
+      for (let round = 0; round < 4; round++) {
+        response = await client.beta.messages.create(
+          {
+            model,
+            max_tokens: req.maxTokens ?? 16000,
+            // Stable system prompt first → prompt caching across the many calls for the same business.
+            system: req.system ? [{ type: "text", text: req.system, cache_control: { type: "ephemeral" } }] : undefined,
+            messages,
+            ...(tools ? { tools } : {}),
+            output_config: {
+              effort,
+              ...(req.jsonSchema ? { format: { type: "json_schema" as const, schema: req.jsonSchema.schema } } : {}),
+            },
+            // On a safety decline the API re-runs the request on a fallback model inside the same call.
+            betas: ["server-side-fallback-2026-07-01"],
+            fallbacks: "default",
+          },
+          { signal: req.signal },
+        );
+        usage.input += response.usage.input_tokens;
+        usage.cacheWrite += response.usage.cache_creation_input_tokens ?? 0;
+        usage.cacheRead += response.usage.cache_read_input_tokens ?? 0;
+        usage.output += response.usage.output_tokens;
+        usage.searches += response.usage.server_tool_use?.web_search_requests ?? 0;
+        if (response.stop_reason !== "pause_turn") break;
+        messages.push({ role: "assistant", content: response.content as Anthropic.Beta.Messages.BetaContentBlockParam[] });
+      }
 
       if (response.stop_reason === "refusal") {
         throw new AppError("AI_PROVIDER_ERROR", `Claude declined the request (${response.stop_details?.category ?? "unknown"})`, { retryable: false });
@@ -55,7 +86,10 @@ export function anthropicText(cfg: ProviderRuntimeConfig): TextProvider {
       if (response.stop_reason === "max_tokens") {
         throw new AppError("AI_PROVIDER_ERROR", "Claude response was cut off (max_tokens)");
       }
-      const text = response.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
+      // With web tools the answer is the text after the last tool result; earlier text is narration.
+      let lastTool = -1;
+      response.content.forEach((b, i) => { if (b.type !== "text" && b.type !== "thinking") lastTool = i; });
+      const text = response.content.slice(lastTool + 1).flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
       let json: unknown;
       if (req.jsonSchema) {
         try {
@@ -65,18 +99,19 @@ export function anthropicText(cfg: ProviderRuntimeConfig): TextProvider {
         }
       }
       const price = CLAUDE_PRICING[response.model] ?? CLAUDE_PRICING[model] ?? { input: 4, output: 20 };
-      const inputTokens = response.usage.input_tokens + (response.usage.cache_creation_input_tokens ?? 0) + (response.usage.cache_read_input_tokens ?? 0);
+      const inputTokens = usage.input + usage.cacheWrite + usage.cacheRead;
       return {
         text,
         json,
         usage: {
           inputTokens,
-          outputTokens: response.usage.output_tokens,
+          outputTokens: usage.output,
           costMicros: Math.round(
-            response.usage.input_tokens * price.input +
-              (response.usage.cache_creation_input_tokens ?? 0) * price.input * 1.25 +
-              (response.usage.cache_read_input_tokens ?? 0) * price.input * 0.1 +
-              response.usage.output_tokens * price.output,
+            usage.input * price.input +
+              usage.cacheWrite * price.input * 1.25 +
+              usage.cacheRead * price.input * 0.1 +
+              usage.output * price.output +
+              usage.searches * 10_000, // web search: $10 per 1,000 searches
           ),
           model: response.model,
         },
