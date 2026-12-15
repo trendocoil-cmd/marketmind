@@ -73,7 +73,7 @@ export function assertBrandReady(b: BrandBrain): void {
   if (!r.ready) throw new AppError("BRAND_INCOMPLETE", `Brand Brain incomplete: ${r.missing.join(", ")}`, { retryable: false });
 }
 
-const LANGUAGE_NAME: Record<Locale, string> = { he: "Hebrew", en: "English", ar: "Arabic" };
+export const LANGUAGE_NAME: Record<Locale, string> = { he: "Hebrew", en: "English", ar: "Arabic" };
 
 const line = (label: string, value: unknown) => {
   if (value === null || value === undefined) return "";

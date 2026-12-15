@@ -59,7 +59,7 @@ export default async function HomePage() {
     prisma.agentRun.findMany({ where: { businessId: b.id, agent: { not: "ASSISTANT" }, status: { in: ["RUNNING", "QUEUED"] } }, orderBy: { createdAt: "desc" }, take: 3 }),
     prisma.businessProfile.findUnique({ where: { businessId: b.id }, select: { products: true, services: true, importantDates: true, holidayCommunities: true, contentLanguage: true } }),
     prisma.socialConnection.findFirst({ where: { businessId: b.id, status: "CONNECTED" }, select: { id: true } }),
-    prisma.marketingStrategy.findFirst({ where: { businessId: b.id, month, isActive: true }, select: { id: true } }),
+    prisma.marketingStrategy.findFirst({ where: { businessId: b.id, month, isActive: true }, select: { id: true, postingPlan: true } }),
     prisma.mediaFile.count({ where: { businessId: b.id, kind: "IMAGE", source: "UPLOADED" } }),
     prisma.contentItem.count({ where: { businessId: b.id, status: "PUBLISHED", publishedAt: { gte: monthStart } } }),
     prisma.accountAnalytics.findMany({ where: { businessId: b.id, date: { gte: new Date(now.getTime() - 30 * 86400_000) } }, orderBy: { date: "asc" }, select: { reach: true, followers: true } }),
@@ -99,11 +99,15 @@ export default async function HomePage() {
   };
   const nextIdea = week.filter((i) => i.status === "IDEA" && i.scheduledAt).sort((a, b) => +prepAt(a) - +prepAt(b))[0];
 
+  // Real photos/screenshots the strategist asked for, until the owner has uploaded a few.
+  const mediaRequests = assets < 3 ? (((strategy?.postingPlan as { mediaRequests?: unknown } | null)?.mediaRequests as string[] | undefined) ?? []).filter((x) => typeof x === "string" && x.trim()) : [];
+
   // ── The one sentence at the top ──
   const waitingCount = waiting.filter((i) => i.status === "WAITING_APPROVAL").length;
   let status: { text: string; tone: "ok" | "you" | "busy"; cta?: React.ReactNode };
   if (!brandReady) status = { text: h.status.setup, tone: "you", cta: <Link href="/app/settings/brand" className={buttonVariants({ size: "sm" })}>{h.setupCta}</Link> };
   else if (waitingCount > 0) status = { text: waitingCount === 1 ? h.status.waitingOne : fmt(h.status.waiting, { count: waitingCount }), tone: "you", cta: <Link href={`/app/content/${waiting.find((i) => i.status === "WAITING_APPROVAL")!.id}`} className={buttonVariants({ size: "sm" })}>{h.reviewCta}</Link> };
+  else if (mediaRequests.length) status = { text: h.status.needsMedia, tone: "you", cta: <Link href="/app/media" className={buttonVariants({ size: "sm" })}>{h.mediaCta}</Link> };
   else if (preparing.length) status = { text: fmt(h.status.working, { title: preparing[0]!.title ?? preparing[0]!.topic ?? dict.contentType[preparing[0]!.type] }), tone: "busy" };
   // No plan, or a plan that has nothing for the coming week (e.g. the business changed): offer to (re)build it.
   else if (!strategy || week.length === 0) status = { text: strategy ? h.status.emptyWeek : h.status.noPlan, tone: "you", cta: canCreate ? <PlanMonthButton label={h.planCta} month={month} className={buttonVariants({ size: "sm" })} /> : undefined };
@@ -163,6 +167,20 @@ export default async function HomePage() {
                 </li>
               ))}
             </ul>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Real photos the AI needs from the owner */}
+      {mediaRequests.length > 0 && (
+        <Card>
+          <CardHeader><CardTitle>{h.mediaTitle}</CardTitle></CardHeader>
+          <CardContent className="flex flex-col gap-3 pt-3">
+            <p className="text-sm text-muted">{h.mediaBody}</p>
+            <ul className="flex list-disc flex-col gap-1.5 ps-5 text-sm">
+              {mediaRequests.map((r) => <li key={r}>{r}</li>)}
+            </ul>
+            <Link href="/app/media" className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "self-start")}>{h.mediaCta}</Link>
           </CardContent>
         </Card>
       )}

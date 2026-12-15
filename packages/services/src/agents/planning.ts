@@ -4,7 +4,8 @@ import { generateJson } from "../ai/runtime";
 import { featureEnabled, getEntitlements, limitOf } from "../entitlements";
 import { occasionsForBusiness, type Occasion } from "../occasions";
 import { daysInMonth, monthKey, monthRange, zonedDate } from "../time";
-import { agentSystemPrompt, assertBrandReady, brandReadiness, loadBrandBrain, pick, seeded, type BrandBrain } from "./brand";
+import { agentSystemPrompt, assertBrandReady, brandReadiness, LANGUAGE_NAME, loadBrandBrain, pick, seeded, type BrandBrain } from "./brand";
+import { notify } from "../notifications";
 import { prewarmTranslations } from "../localize";
 import { refreshInstagramAudit } from "./instagram-audit";
 import { withAgentRun } from "./run";
@@ -54,6 +55,7 @@ export const StrategySchema = z.object({
   promotions: z.array(z.string()),
   postingPlan: z.object({ postsPerWeek: z.number(), reelsPerWeek: z.number(), storiesPerWeek: z.number(), bestTimes: z.array(z.string()), bestDays: z.array(z.string()) }),
   kpis: z.array(z.string()),
+  mediaRequests: z.array(z.string()).describe("Real photos/screenshots the owner should upload so this month's content can show the real business (its app screens, products, place, team) instead of AI images. Short and concrete, in the owner's interface language. Empty if the library already covers the plan."),
 });
 export type Strategy = z.infer<typeof StrategySchema>;
 
@@ -147,7 +149,7 @@ function strategyFixture(b: BrandBrain, month: string, posts: number, reels: num
           { name: "שאלו את המומחה", idea: "Reels קצרים שעונים על שאלות אמיתיות מהקהל", timing: "כל שבוע" },
         ],
         promotions: ["הטבה למצטרפים חדשים דרך אינסטגרם"],
-        kpis: ["Reach", "הודעות ישירות", "שמירות"],
+        kpis: ["Reach", "הודעות ישירות", "שמירות"], mediaRequests: [],
       },
       en: {
         title: `${month} marketing plan: build trust and grow inquiries`,
@@ -164,7 +166,7 @@ function strategyFixture(b: BrandBrain, month: string, posts: number, reels: num
           { name: "Ask the expert", idea: "Short Reels answering real audience questions", timing: "Weekly" },
         ],
         promotions: ["Welcome perk for new customers who found us on Instagram"],
-        kpis: ["Reach", "Direct messages", "Saves"],
+        kpis: ["Reach", "Direct messages", "Saves"], mediaRequests: [],
       },
       ar: {
         title: `خطة تسويق ${month}: بناء الثقة وزيادة الاستفسارات`,
@@ -181,7 +183,7 @@ function strategyFixture(b: BrandBrain, month: string, posts: number, reels: num
           { name: "اسأل الخبير", idea: "ريلز قصيرة تجيب عن أسئلة حقيقية من الجمهور", timing: "أسبوعيًا" },
         ],
         promotions: ["ميزة ترحيبية للزبائن الجدد عبر إنستغرام"],
-        kpis: ["الوصول", "الرسائل المباشرة", "الحفظ"],
+        kpis: ["الوصول", "الرسائل المباشرة", "الحفظ"], mediaRequests: [],
       },
     }),
     contentMix: [
@@ -391,6 +393,16 @@ export async function runMonthlyStrategy(businessId: string, month: string, agen
     const { start, end } = monthRange(month);
     const occasions = occasionsForBusiness(start, new Date(end.getTime() + 14 * 86400000), brain.business, brain.profile);
 
+    // What real media the owner has: the plan must not need photos/screens that don't exist.
+    const [assetCounts, libraryImages, owner] = await Promise.all([
+      prisma.brandAsset.groupBy({ by: ["type"], where: { businessId, media: { deletedAt: null } }, _count: true }),
+      prisma.mediaFile.count({ where: { businessId, kind: "IMAGE", source: "UPLOADED", deletedAt: null } }),
+      prisma.teamMember.findFirst({ where: { businessId, role: "OWNER" }, select: { user: { select: { locale: true } } } }),
+    ]);
+    const count = (t: string) => assetCounts.find((a) => a.type === t)?._count ?? 0;
+    const ownerLang = LANGUAGE_NAME[(owner?.user.locale ?? brain.locale) as Locale] ?? "Hebrew";
+    const inventory = `Owner's real media library: ${count("PRODUCT_IMAGE")} product photos, ${count("BUSINESS_IMAGE")} business photos, ${count("VIDEO")} videos, ${libraryImages} uploaded images in total.`;
+
     await progress("Building your strategy...");
     const { data } = await generateJson(
       { businessId, agent: "MARKETING_STRATEGIST", operation: "strategy.monthly", agentRunId, credit: { op: "text.strategy" } },
@@ -401,6 +413,8 @@ Capacity this month (plan limits): ${posts} posts, ${reels} Reels, ${stories} St
 Business insights: ${insights ? JSON.stringify(insights) : "not yet researched"}.
 Occasions in/just after this month: ${occasions.map((o) => `${o.name.en} ${o.date}`).join(", ") || "none"}.
 ${lastReport ? `Last month's report recommendations: ${JSON.stringify(lastReport.recommendations)}. Next month guidance: ${JSON.stringify(lastReport.nextMonthPlan)}` : ""}${research}
+${inventory}
+Honesty: content that shows this business's own app/software screens, products, place, team or customers needs the owner's REAL photos/screenshots (never AI-made fakes). If the plan needs real media the library doesn't have, list exactly what to upload in mediaRequests, written in ${ownerLang} (e.g. "screenshots of the booking page on mobile", "photo of the team at work").
 Content mix percentages must sum to 100. Pillar shares must sum to 100.`,
         schema: StrategySchema,
         schemaName: "marketing_strategy",
@@ -412,9 +426,20 @@ Content mix percentages must sum to 100. Pillar shares must sum to 100.`,
       data: {
         businessId, month, agentRunId, title: data.title, summary: data.summary,
         goals: data.goals, contentPillars: data.pillars, contentMix: data.contentMix, campaignIdeas: data.campaignIdeas,
-        promotions: data.promotions, postingPlan: { ...data.postingPlan, kpis: data.kpis },
+        promotions: data.promotions, postingPlan: { ...data.postingPlan, kpis: data.kpis, mediaRequests: data.mediaRequests.slice(0, 6) },
       },
     });
+    if (data.mediaRequests.length && libraryImages < 3) {
+      const list = data.mediaRequests.slice(0, 6).map((r) => `• ${r}`).join("\n");
+      await notify({
+        businessId, type: "SYSTEM", link: "/app/media", data: { strategyId: strategy.id, kind: "media_requests" },
+        localizedVars: {
+          he: { title: "ה-AI צריך ממך תמונות אמיתיות", body: `כדי שהתוכן של החודש יראה את העסק האמיתי, העלו לספריית המדיה:\n${list}` },
+          en: { title: "The AI needs your real photos", body: `So this month's content shows your real business, upload to the media library:\n${list}` },
+          ar: { title: "الذكاء الاصطناعي محتاج صور حقيقية منكم", body: `عشان محتوى الشهر يبيّن مصلحتكم الحقيقية، نزّلوا بمكتبة الميديا:\n${list}` },
+        },
+      });
+    }
     await prewarmTranslations(businessId, { strategyId: strategy.id });
     // Holidays & occasions on the calendar, flagged as AI campaign suggestions.
     for (const o of occasions) {
