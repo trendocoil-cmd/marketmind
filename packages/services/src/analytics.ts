@@ -6,7 +6,7 @@ import { generateJson } from "./ai/runtime";
 import { agentSystemPrompt, loadBrandBrain, pick } from "./agents/brand";
 import { dispatch } from "./jobs/dispatch";
 import { notify } from "./notifications";
-import { credentialsOf, socialProvider } from "./social/connections";
+import { credentialsOf, markExpired, socialProvider } from "./social/connections";
 import { localHour, localWeekday, monthRange, nextMonthKey } from "./time";
 
 /**
@@ -17,10 +17,21 @@ const log = createLogger("analytics");
 
 // ───────────── Collection ─────────────
 
+/** A rejected token means the owner must reconnect: mark the connection expired (owners are notified once)
+ *  instead of failing every few hours in silence. */
+async function expireOnAuthError<T>(connection: Parameters<typeof markExpired>[0], call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (err) {
+    if (err instanceof AppError && err.code === "SOCIAL_TOKEN_EXPIRED") await markExpired(connection, err.message);
+    throw err;
+  }
+}
+
 export async function fetchContentMetrics(businessId: string, contentItemId: string) {
   const pub = await prisma.publication.findFirst({ where: { contentItemId, status: "SUCCEEDED", contentItem: { businessId } }, include: { connection: true }, orderBy: { publishedAt: "desc" } });
   if (!pub?.externalId || pub.connection.status !== "CONNECTED") return null;
-  const m = await socialProvider(pub.platform).getMediaMetrics(credentialsOf(pub.connection), pub.externalId);
+  const m = await expireOnAuthError(pub.connection, () => socialProvider(pub.platform).getMediaMetrics(credentialsOf(pub.connection), pub.externalId!));
   const reach = m.reach ?? 0;
   const interactions = (m.likes ?? 0) + (m.comments ?? 0) + (m.shares ?? 0) + (m.saves ?? 0);
   return prisma.contentAnalytics.create({
@@ -36,7 +47,7 @@ export async function fetchAccountMetrics(businessId: string, connectionId: stri
   if (!c) return null;
   const until = new Date();
   const since = new Date(until.getTime() - 7 * 86400_000);
-  const rows = await socialProvider(c.platform).getAccountMetrics(credentialsOf(c), since, until);
+  const rows = await expireOnAuthError(c, () => socialProvider(c.platform).getAccountMetrics(credentialsOf(c), since, until));
   for (const r of rows) {
     const date = new Date(Date.UTC(r.date.getUTCFullYear(), r.date.getUTCMonth(), r.date.getUTCDate()));
     const prev = await prisma.accountAnalytics.findFirst({ where: { connectionId, date: { lt: date } }, orderBy: { date: "desc" } });

@@ -27,6 +27,8 @@ async function waitFor<T>(fn: () => Promise<T | null | undefined | false>, ms = 
   throw new Error("timeout");
 }
 
+let testBusinessId: string | undefined;
+
 test("full content lifecycle", { timeout: 120_000 }, async () => {
   const email = `flow+${Date.now()}@example.com`;
   const user = await signUp({ email, password: "Secret123", name: "Dana Test", locale: "he" });
@@ -36,6 +38,7 @@ test("full content lifecycle", { timeout: 120_000 }, async () => {
   assert.ok(await validateSession(token));
 
   const biz = await createBusiness(user.id, { name: "Cafe Flow", industry: "Coffee shop", city: "Haifa", languages: ["he"] });
+  testBusinessId = biz.id;
   const member = { userId: user.id, role: "OWNER" as const, businessId: biz.id };
 
   // Nothing is generated before the AI knows what the business does and sells.
@@ -105,6 +108,11 @@ test("full content lifecycle", { timeout: 120_000 }, async () => {
 test.after(async () => {
   // Let inline timers settle before disconnecting.
   await new Promise((r) => setTimeout(r, 1500));
+  // The test business must not live on: no crons, analytics or publishing for it.
+  if (testBusinessId) {
+    await prisma.socialConnection.updateMany({ where: { businessId: testBusinessId }, data: { status: "DISCONNECTED" } });
+    await prisma.business.update({ where: { id: testBusinessId }, data: { deletedAt: new Date() } });
+  }
   await prisma.$disconnect();
   // Inline queue timers (retries / polling) would keep the process alive.
   setTimeout(() => process.exit(process.exitCode ?? 0), 100).unref();
