@@ -1,3 +1,4 @@
+import { westernDigits } from "./content/digits";
 import { randomUUID } from "node:crypto";
 import { AppError, type GeneratedFile } from "@marketmind/core";
 import { businessKey as businessKeyOf } from "@marketmind/core/providers/storage/types";
@@ -163,6 +164,7 @@ export function brandSurface(colors: string[]): { accent: string; surface: strin
  * (`logo` = the business's real logo, `cta` = a pill button, `sub` = e.g. the website).
  */
 export async function renderBrandCard(opts: { headline: string; sub?: string; cta?: string; logo?: Uint8Array; businessName: string; colors: string[]; aspectRatio: keyof typeof SIZES; rtl: boolean }): Promise<Uint8Array> {
+  opts = { ...opts, headline: westernDigits(opts.headline), sub: opts.sub && westernDigits(opts.sub), cta: opts.cta && westernDigits(opts.cta) };
   const [w, h] = SIZES[opts.aspectRatio];
   // Accent: the brand's most saturated/darker colour; surface: its light tint when it has one, else near-white.
   const { accent, surface, ink } = brandSurface(opts.colors);

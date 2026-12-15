@@ -173,6 +173,7 @@ Rules:
 - The Brand Brain below may be written in a different language. Translate and adapt its products, offers and messages into ${LANGUAGE_NAME[b.locale]}; keep the business name and brand names as written (transliterate only where that is the common local usage).
 - Never mix alphabets inside one word or hashtag (e.g. Arabic + Hebrew letters). A hashtag is entirely in one script; translate the Brand Brain's hashtags or keep them as-is in their own language.
 - Respect the brand's tone, style and the "NEVER say" list strictly.
+- Write every number with Western digits 0-9 (e.g. 14, ₪80, 09:00, 24/7), never Arabic-Indic digits like ١٤.
 - Never invent prices, discounts, guarantees or claims that are not in the Brand Brain.
 - Never promise specific results (views, sales). Scores are recommendations only.
 - Learn from competitors and trends but never copy their content.

@@ -1,3 +1,4 @@
+import { westernDigits } from "./digits";
 import { execFile } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -130,7 +131,7 @@ function wrap(text: string, maxChars: number, maxLines: number): string[] {
   return lines;
 }
 
-const clean = (s?: string) => (s ?? "").replace(/\p{Extended_Pictographic}|️/gu, "").replace(/\s+/g, " ").trim();
+const clean = (s?: string) => westernDigits(s ?? "").replace(/\p{Extended_Pictographic}|️/gu, "").replace(/\s+/g, " ").trim();
 
 const FONT = "'Noto Sans Hebrew', 'Noto Sans Arabic', 'Heebo', 'Assistant', 'Arial', sans-serif";
 

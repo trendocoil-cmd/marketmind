@@ -14,6 +14,7 @@ import { brandSurface, mediaUrl, readMediaBytes, renderBrandCard, saveGenerated,
 import { composeReel, cutAudio, extractCover, mediaDuration, renderScreenScene, silences, synthWhoosh, toPng, type ComposeScene } from "./compose";
 import { notify } from "../notifications";
 import { describeMedia, mediaView } from "./media-insight";
+import { hasDigits, westernDigits } from "./digits";
 import { submitForApproval } from "./workflow";
 
 /**
@@ -191,7 +192,7 @@ interface RenderScene {
 
 /** A voiceover line without its delivery tags ("[warmly] …"): what the captions show. */
 export function spokenText(line: string): string {
-  return line.replace(/\[[^\]]{1,30}\]\s*/g, "").replace(/\s+/g, " ").trim();
+  return westernDigits(line).replace(/\[[^\]]{1,30}\]\s*/g, "").replace(/\s+/g, " ").trim();
 }
 
 function planDurations(script: ReelScript, targetSec: number): number[] {
@@ -269,6 +270,29 @@ async function reelPool(businessId: string, seed: Awaited<ReturnType<typeof late
 
 const MAX_AI_CLIPS = 3;
 
+const SpokenLinesSchema = z.object({ lines: z.array(z.string()) });
+
+/**
+ * Voices misread digits (e.g. "١٤ يوم"), so before recording, numbers are written out as words the way a native
+ * speaker of the dialect says them ("أربعتعش يوم", "تمانين شيكل"). Subtitles keep the digits. Best effort.
+ */
+export async function speakNumbers(ctx: { businessId: string; agent: "REEL_CREATOR"; operation: string; agentRunId?: string }, b: BrandBrain, lines: string[]): Promise<string[]> {
+  if (!lines.some(hasDigits)) return lines;
+  const { data } = await generateJson(
+    { ...ctx, operation: "reel.voiceNumbers" },
+    {
+      system: "You prepare voiceover text for a text-to-speech voice.",
+      prompt: `Rewrite ONLY the numbers in these voiceover lines (digits in any script, prices with ₪, times, dates, percentages, "24/7") as words, exactly as a native speaker says them out loud ${spokenDialect(b)}: the everyday spoken forms, not formal ones (e.g. in Palestinian/'48 Arabic: أربعتعش, تمانين, تسعة الصبح). Keep every other character identical, including [bracket tags] and punctuation. Return the same number of lines, in order.\n${JSON.stringify(lines)}`,
+      schema: SpokenLinesSchema,
+      schemaName: "spoken_lines",
+      effort: "low",
+      maxTokens: 1500,
+    },
+    () => ({ lines }),
+  ).catch(() => ({ data: { lines } }));
+  return data.lines.length === lines.length ? data.lines : lines;
+}
+
 /** Voiceover per scene (sets each scene's real length) + which owner media each scene uses. */
 async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, targetSec: number, videos: MediaFile[], images: MediaFile[], agentRunId?: string): Promise<RenderScene[]> {
   const durations = planDurations(script, targetSec);
@@ -320,7 +344,7 @@ async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, 
   const ctx = { businessId: b.business.id, agent: "REEL_CREATOR" as const, operation: "reel.voice", agentRunId };
   try {
     const style = `Voice direction: speak ${spokenDialect(b)}, with a natural local accent from the first word to the last. One real person talking to a friend: relaxed, warm and sincere, natural pauses between the lines; not an advertisement, not read aloud, not formal. Say only the lines below; delivery tags in [brackets] are directions, not words.`;
-    const lines = script.scenes.map((s) => s.voiceover);
+    const lines = await speakNumbers(ctx, b, script.scenes.map((s) => s.voiceover));
     const cuts = await narrateOneTake(ctx, lines, { language: b.locale, voiceId: speaker.voiceId, gender: speaker.gender, style }).catch(async (err) => {
       // The chosen Gemini voice is unavailable (outage, quota): the same language and gender from the other voice service.
       const alt = speaker.voiceId?.startsWith("gemini:") ? voicesFor(b.locale).find((v) => !v.id.startsWith("gemini:") && v.gender === speaker.gender) : undefined;
