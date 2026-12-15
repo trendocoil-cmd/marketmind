@@ -178,13 +178,29 @@ Visual honesty: never have the image model draw this business's own app/software
   return data;
 }
 
+/** Spoken words in a script (delivery tags excluded): ~2.4 words a second is a natural pace. */
+export function spokenWords(script: Pick<ReelScript, "scenes">): number {
+  return script.scenes.reduce((a, s) => a + s.voiceover.replace(/\[[^\]]*\]/g, " ").split(/\s+/).filter(Boolean).length, 0);
+}
+
 export async function writeReelScript(b: BrandBrain, item: ContentItem, seed: ContentVersion | null, uploads: { images: number; videos: number; targetSec?: number; catalog?: string }, agentRunId?: string, extraInstruction?: string): Promise<ReelScript> {
   const target = uploads.targetSec ?? 30;
+  const budget = Math.round(target * 2.4);
+  const maxScenes = Math.max(3, Math.round(target / 4.5));
+  const first = await draftReelScript(b, item, seed, uploads, target, budget, maxScenes, agentRunId, extraInstruction);
+  // The narration sets the Reel's real length: a script far over budget is tightened once (same idea, fewer words).
+  if (spokenWords(first) <= budget * 1.2 && first.scenes.length <= maxScenes + 1) return first;
+  return draftReelScript(b, item, seed, uploads, target, budget, maxScenes, agentRunId,
+    `${extraInstruction ? `${extraInstruction}\n` : ""}Your previous draft was too long (${spokenWords(first)} spoken words, ${first.scenes.length} scenes). Keep the same idea and the best lines, but cut to at most ${budget} words and ${maxScenes} scenes.`);
+}
+
+async function draftReelScript(b: BrandBrain, item: ContentItem, seed: ContentVersion | null, uploads: { images: number; videos: number; catalog?: string }, target: number, budget: number, maxScenes: number, agentRunId?: string, extraInstruction?: string): Promise<ReelScript> {
   const { data } = await generateJson(
     { businessId: b.business.id, agent: "REEL_CREATOR", operation: "content.reelScript", agentRunId, credit: { op: "text.caption", units: 2 } },
     {
       system: agentSystemPrompt("Reel Creator", b, "- Reels: hook in the first 1.5 seconds, subtitles on every line, end with the CTA. Each scene is one continuous shot of 3-8 seconds; its voiceover must be speakable in that time (about 2.5 words per second)."),
-      prompt: `Write an Instagram Reel of about ${target} seconds in total (scene durations must add up to ${target} ± 3 seconds; that is roughly ${Math.max(3, Math.round(target / 5))} scenes).
+      prompt: `Write an Instagram Reel of about ${target} seconds in total (scene durations must add up to ${target} ± 3 seconds), in at most ${maxScenes} scenes.
+Hard limit: the whole voiceover is at most ${budget} spoken words (it is spoken at a natural pace, ~2.4 words a second); the narration decides the real length, so every word must earn its place.
 ${itemBrief(item, seed)}
 Available owner media: ${uploads.videos} real videos, ${uploads.images} real photos/screenshots.${uploads.videos + uploads.images === 0 ? " There are NO real photos or screenshots: never plan an \"uploaded_video\"/\"uploaded_image\" scene." : ""}
 ${uploads.catalog ? `The owner's files (ref (kind): what it shows):\n${uploads.catalog}\nScreens (mobile_screen/desktop_screen/mockup) are shown as a designed product shot: inside a phone/browser on the brand backdrop with the overlay as a bold headline above it — the strongest way to show the product. Use each file at most once, pick the one that matches what the voiceover says, and give it as mediaRef.` : ""}
