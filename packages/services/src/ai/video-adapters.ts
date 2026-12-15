@@ -146,7 +146,7 @@ function findVideo(node: unknown, depth = 0): GeminiPart | null {
 export function geminiOmniVideo(cfg: ProviderRuntimeConfig): VideoProvider {
   const apiKey = cfg.apiKey;
   const model = cfg.model || "gemini-omni-1.2-flash";
-  const resolution = (cfg.config?.resolution as string | undefined) ?? "720p";
+  const resolution = (cfg.config?.resolution as string | undefined) ?? "1080p";
   const headers = () => {
     if (!apiKey) throw new AppError("AI_NO_PROVIDER", "Gemini has no API key", { retryable: false });
     return { "x-goog-api-key": apiKey, "content-type": "application/json" };

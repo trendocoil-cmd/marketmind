@@ -125,10 +125,21 @@ export interface VoiceRequest {
   language: "he" | "en" | "ar";
   voiceId?: string;
   gender?: "female" | "male";
+  /** Also return when each character is spoken (one natural take can then be cut per scene). */
+  timestamps?: boolean;
 }
 
+/** Per-character timing of a synthesized take (same length arrays). */
+export interface VoiceAlignment { characters: string[]; startSec: number[]; endSec: number[] }
+
+export interface AudioAssetRequest { prompt: string; durationSec: number }
+
 export interface VoiceProvider extends ProviderMeta {
-  synthesize(req: VoiceRequest): Promise<{ audio: GeneratedFile; usage: UsageReport }>;
+  synthesize(req: VoiceRequest): Promise<{ audio: GeneratedFile; usage: UsageReport; alignment?: VoiceAlignment }>;
+  /** Instrumental background music (optional capability). */
+  music?(req: AudioAssetRequest): Promise<{ audio: GeneratedFile; usage: UsageReport }>;
+  /** A short sound effect, e.g. a transition swoosh (optional capability). */
+  soundEffect?(req: AudioAssetRequest): Promise<{ audio: GeneratedFile; usage: UsageReport }>;
 }
 
 // ── AI presenter / avatar ────────────────────────────

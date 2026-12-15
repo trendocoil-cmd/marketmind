@@ -3,15 +3,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AppError, assertTransition, canTransition, createLogger, resolveSpeaker, type ContentStatus, type JobPayloads, type ReelSceneJob } from "@marketmind/core";
 import { prisma, type ContentItem, type ContentVersion, type MediaFile, type Prisma } from "@marketmind/db";
-import { generateImages, hasRealProvider, pollPresenter, pollVideo, submitPresenter, submitVideo, synthesizeVoice } from "../ai/runtime";
+import { generateAudioAsset, generateImages, hasRealProvider, pollPresenter, pollVideo, submitPresenter, submitVideo, synthesizeVoice } from "../ai/runtime";
 import { assertBrandReady, loadBrandBrain, type BrandBrain } from "../agents/brand";
 import { aspectFor, reviseContent, writePostCopy, writeReelScript, type PostCopy, type ReelScript } from "../agents/creative";
 import { withAgentRun } from "../agents/run";
 import { assertCanCreate, creditCost, getEntitlements, refundCredits } from "../entitlements";
 import { dispatch } from "../jobs/dispatch";
-import { mediaUrl, readMediaBytes, renderBrandCard, saveGenerated, saveUpload } from "../media";
-import { composeReel, extractCover, mediaDuration, toPng, type ComposeScene } from "./compose";
+import { brandSurface, mediaUrl, readMediaBytes, renderBrandCard, saveGenerated, saveUpload } from "../media";
+import { composeReel, cutAudio, extractCover, mediaDuration, renderScreenScene, synthWhoosh, toPng, type ComposeScene } from "./compose";
 import { notify } from "../notifications";
+import { describeMedia, mediaView } from "./media-insight";
 import { submitForApproval } from "./workflow";
 
 /**
@@ -185,6 +186,11 @@ interface RenderScene {
   endCard?: boolean;
 }
 
+/** A voiceover line without its delivery tags ("[warmly] …"): what the captions show. */
+export function spokenText(line: string): string {
+  return line.replace(/\[[^\]]{1,30}\]\s*/g, "").replace(/\s+/g, " ").trim();
+}
+
 function planDurations(script: ReelScript, targetSec: number): number[] {
   const raw = script.scenes.map((s) => (Number.isFinite(s.durationSec) && s.durationSec > 0 ? s.durationSec : 4));
   const sum = raw.reduce((a, x) => a + x, 0) || 1;
@@ -208,11 +214,18 @@ export async function generateReel(businessId: string, contentItemId: string, ag
       const seedReal = seed?.media.filter((m) => m.media.source !== "GENERATED" && !m.media.deletedAt && !m.media.tags.includes("logo")).map((m) => m.media) ?? [];
       const seedVideos = seedReal.filter((m) => m.kind === "VIDEO");
       const seedImages = seedReal.filter((m) => m.kind === "IMAGE");
-      const videos = [...seedVideos, ...media.videos];
-      const images = [...seedImages, ...media.productImages, ...media.businessImages];
+      const uniq = (l: MediaFile[]) => l.filter((m, k) => l.findIndex((x) => x.id === m.id) === k);
+      const videos = uniq([...seedVideos, ...media.videos]);
+      const images = uniq([...seedImages, ...media.productImages, ...media.businessImages]).slice(0, 20);
+      // Like a designer, look through the folder first: what is each photo / screenshot?
+      await describeMedia(businessId, images, agentRunId);
+      const catalog = [
+        ...images.map((m, k) => `img${k + 1} (${mediaView(m) ?? "photo"}): ${m.altText || m.fileName}`),
+        ...videos.slice(0, 10).map((m, k) => `vid${k + 1} (video): ${m.altText || m.fileName}`),
+      ].join("\n");
       const targetSec = item.reel?.durationSec && item.reel.durationSec >= 10 ? Math.min(90, item.reel.durationSec) : DEFAULT_REEL_SEC;
       await progress("Writing your Reel script...");
-      const script = await writeReelScript(b, item, seed, { images: images.length, videos: videos.length, targetSec }, agentRunId);
+      const script = await writeReelScript(b, item, seed, { images: images.length, videos: videos.length, targetSec, catalog }, agentRunId);
       const version = await prisma.contentVersion.create({
         data: {
           contentItemId, number: await nextVersionNumber(contentItemId), hook: script.hook, caption: script.caption, cta: script.cta,
@@ -244,51 +257,114 @@ export async function generateReel(businessId: string, contentItemId: string, ag
 async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, targetSec: number, videos: MediaFile[], images: MediaFile[], agentRunId?: string): Promise<RenderScene[]> {
   const durations = planDurations(script, targetSec);
   const voiceOn = await hasRealProvider("VOICE");
-  let voiceFailed = false;
   const presenterOn = await hasRealProvider("PRESENTER");
   const speaker = resolveSpeaker(b.business, b.locale);
   let v = 0;
   let im = 0;
+  const used = new Set<string>();
   const out: RenderScene[] = [];
   for (const [i, s] of script.scenes.entries()) {
-    const scene: RenderScene = { source: s.source, durationSec: durations[i]!, subtitle: s.voiceover, headline: s.overlay };
+    const scene: RenderScene = { source: s.source, durationSec: durations[i]!, subtitle: spokenText(s.voiceover), headline: s.overlay };
     if (s.source === "presenter" && !presenterOn) scene.source = "ai_video";
+    // The writer names the file that fits the scene (imgN / vidN); otherwise the next one not used yet.
+    const ref = /^(img|vid)(\d+)$/.exec((s.mediaRef ?? "").trim());
+    const named = ref ? (ref[1] === "img" ? images : videos)[Number(ref[2]) - 1] : undefined;
+    const next = (list: MediaFile[], k: number) => list.find((m) => !used.has(m.id)) ?? list[k % list.length];
     if (scene.source === "uploaded_video") {
-      if (videos.length) scene.mediaId = videos[v++ % videos.length]!.id;
+      const m = named?.kind === "VIDEO" ? named : videos.length ? next(videos, v++) : undefined;
+      if (m) scene.mediaId = m.id;
       else scene.source = images.length ? "uploaded_image" : "card";
     }
     // A scene planned around the owner's real media never turns into invented AI footage: no media → a designed card.
     if (scene.source === "uploaded_image") {
-      if (images.length) scene.mediaId = images[im++ % images.length]!.id;
+      const m = named?.kind === "IMAGE" ? named : images.length ? next(images, im++) : undefined;
+      if (m) scene.mediaId = m.id;
       else scene.source = "card";
     }
+    if (scene.mediaId) used.add(scene.mediaId);
     // The end card is always the brand slide with the real logo and the CTA.
     if (i === script.scenes.length - 1 && script.scenes.length > 1) {
       scene.source = "card";
       scene.mediaId = undefined;
       scene.endCard = true;
     }
-    // Voiceover in the business's voice. Scene stretches to fit the spoken line. Presenter scenes get the same
-    // voice as narration for the avatar to lip-sync, so the brand sounds the same with or without a presenter.
-    if (voiceOn && s.voiceover.trim()) {
-      try {
-        const { audio } = await synthesizeVoice({ businessId: b.business.id, agent: "REEL_CREATOR", operation: "reel.voice", agentRunId }, { text: s.voiceover.slice(0, 600), language: b.locale, voiceId: speaker.voiceId, gender: speaker.gender });
-        const file = await saveGenerated(b.business.id, audio, `reel-${item.id}-voice-${i}`, ["reel", "voice"]);
-        if (scene.source === "presenter") scene.presenterAudioMediaId = file.id;
-        else scene.voiceMediaId = file.id;
-        const len = await withTempFile(await readMediaBytes(file), ".mp3", (p) => mediaDuration(p));
-        if (len) scene.durationSec = Math.min(SCENE_MAX + 3, Math.max(scene.durationSec, Math.round((len + 0.4) * 10) / 10));
-      } catch (err) {
-        voiceFailed = true;
-        log.warn("reel.voice.failed", { contentItemId: item.id, scene: i, error: (err as Error).message });
-      }
-    }
     out.push(scene);
   }
-  // A Reel narrated in some scenes and silent in others sounds broken: if any narration failed (e.g. out of
-  // credits), drop the narration everywhere so the Reel stays consistent (music + captions only).
-  if (voiceOn && voiceFailed) for (const sc of out) sc.voiceMediaId = undefined;
+  if (!voiceOn) return out;
+  // Voiceover in the business's voice, recorded as ONE natural take (a person talking, not line-by-line reading),
+  // then cut at the pauses between scenes. Each scene lasts exactly as long as its part of the take.
+  const ctx = { businessId: b.business.id, agent: "REEL_CREATOR" as const, operation: "reel.voice", agentRunId };
+  try {
+    const cuts = await narrateOneTake(ctx, script.scenes.map((s) => s.voiceover), { language: b.locale, voiceId: speaker.voiceId, gender: speaker.gender });
+    for (const [i, c] of cuts.entries()) {
+      if (!c) continue;
+      const file = await saveGenerated(b.business.id, { data: c.bytes, mimeType: "audio/mpeg" }, `reel-${item.id}-voice-${i}`, ["reel", "voice"]);
+      if (out[i]!.source === "presenter") out[i]!.presenterAudioMediaId = file.id;
+      else out[i]!.voiceMediaId = file.id;
+      out[i]!.durationSec = Math.min(SCENE_MAX + 3, Math.max(SCENE_MIN, Math.round(c.len * 10) / 10));
+    }
+  } catch (err) {
+    // No narration at all rather than a Reel that talks in some scenes only (music + captions carry it).
+    log.warn("reel.voice.failed", { contentItemId: item.id, error: (err as Error).message });
+    for (const sc of out) sc.voiceMediaId = sc.presenterAudioMediaId = undefined;
+  }
   return out;
+}
+
+/**
+ * Synthesizes all scene lines as one continuous take with per-character timing, then cuts it into one clip per
+ * scene. Cut points sit halfway through the pause between two lines, so every clip starts and ends in silence.
+ * Scenes with no line get null.
+ */
+async function narrateOneTake(ctx: Parameters<typeof synthesizeVoice>[0], lines: string[], voice: { language: BrandBrain["locale"]; voiceId?: string; gender?: "female" | "male" }): Promise<({ bytes: Uint8Array; len: number } | null)[]> {
+  let text = "";
+  const ranges: ([number, number] | null)[] = lines.map((raw) => {
+    const l = raw.trim().replace(/\s+/g, " ");
+    if (!l) return null;
+    if (text) text += " ";
+    const start = text.length;
+    text += l;
+    return [start, text.length - 1];
+  });
+  if (!text) return lines.map(() => null);
+  const { audio, alignment } = await synthesizeVoice(ctx, { text: text.slice(0, 4800), language: voice.language as "he" | "en" | "ar", voiceId: voice.voiceId, gender: voice.gender, timestamps: true });
+  return withTempFile(audio.data!, ".mp3", async (take) => {
+    const total = (await mediaDuration(take)) ?? 0;
+    const n = alignment?.characters.length ?? 0;
+    // Alignment is per input character; if the vendor normalised the text, map positions proportionally.
+    const at = (idx: number, which: "startSec" | "endSec") => {
+      if (!alignment || !n) return (idx / text.length) * total;
+      const k = Math.min(n - 1, Math.round((idx * (n - 1)) / Math.max(1, text.length - 1)));
+      return alignment[which][k] ?? 0;
+    };
+    const spoken = ranges.map((r) => (r ? { from: at(r[0], "startSec"), to: at(r[1], "endSec") } : null));
+    const idx = spoken.map((s, i) => (s ? i : -1)).filter((i) => i >= 0);
+    const bounds = new Map<number, [number, number]>();
+    for (const [j, i] of idx.entries()) {
+      const prev = j > 0 ? spoken[idx[j - 1]!]! : null;
+      const next = j < idx.length - 1 ? spoken[idx[j + 1]!]! : null;
+      const from = prev ? (prev.to + spoken[i]!.from) / 2 : 0;
+      const to = next ? (spoken[i]!.to + next.from) / 2 : Math.max(total, spoken[i]!.to + 0.3);
+      bounds.set(i, [from, to]);
+    }
+    const dir = await mkdtemp(join(tmpdir(), "mm-cut-"));
+    try {
+      const out: ({ bytes: Uint8Array; len: number } | null)[] = [];
+      for (let i = 0; i < lines.length; i++) {
+        const bnd = bounds.get(i);
+        if (!bnd) {
+          out.push(null);
+          continue;
+        }
+        const p = join(dir, `s${i}.mp3`);
+        await cutAudio(take, bnd[0], bnd[1], p);
+        out.push({ bytes: new Uint8Array(await readFile(p)), len: bnd[1] - bnd[0] });
+      }
+      return out;
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 }
 
 async function withTempFile<T>(bytes: Uint8Array, ext: string, fn: (path: string) => Promise<T>): Promise<T> {
@@ -332,7 +408,7 @@ async function startReelRender(b: BrandBrain, item: ContentItem, version: Conten
         { ...ctx, operation: "reel.video", credit: { op: "video.second", units: seconds } },
         {
           mode: frame ? "image-to-video" : "text-to-video",
-          prompt: `${script.scenes[i]!.visual}. Vertical 9:16 Instagram Reel shot for ${b.business.name}. Realistic, cinematic lighting, smooth camera motion, no text or logos in frame.`,
+          prompt: `${script.scenes[i]!.visual}. Vertical 9:16 shot for an Instagram Reel by ${b.business.name}. People and places look like ${b.business.city ? `${b.business.city} and its surroundings` : "the business's own city"}: real, local, authentic, not stock footage. Cinema camera look, natural light, shallow depth of field, one smooth motivated camera move, natural expressions. No text, captions, logos or readable screens in frame.`,
           imageUrl: frame ? await mediaUrl(frame, 6 * 3600) : undefined,
           imageData: frame ? { data: await readMediaBytes(frame), mimeType: frame.mimeType } : undefined,
           durationSec: seconds,
@@ -409,6 +485,50 @@ async function refundClip(businessId: string, j: ReelSceneJob) {
   j.charged = undefined;
 }
 
+/**
+ * The Reel's sound design: an instrumental bed written for this Reel (cached on the version, so a re-compose
+ * doesn't pay again) and a soft transition swoosh (made once per business; a built-in one when the vendor can't).
+ * Both are optional: without them the Reel is voice-only.
+ */
+async function reelSound(b: BrandBrain, p: JobPayloads["reel.compose"], workDir: string, totalSec: number): Promise<{ musicPath?: string; whooshPath?: string }> {
+  const businessId = p.businessId;
+  const ctx = { businessId, agent: "REEL_CREATOR" as const, agentRunId: undefined };
+  const out: { musicPath?: string; whooshPath?: string } = {};
+  const version = await prisma.contentVersion.findUnique({ where: { id: p.versionId }, select: { script: true } });
+  const script = (version?.script ?? {}) as { music?: string; musicMediaId?: string };
+  try {
+    let music = script.musicMediaId ? await prisma.mediaFile.findFirst({ where: { id: script.musicMediaId, businessId, deletedAt: null } }) : null;
+    if (!music && (await hasRealProvider("VOICE"))) {
+      const audio = await generateAudioAsset({ ...ctx, operation: "reel.music" }, "music", {
+        prompt: `Instrumental background music for an Instagram Reel by ${b.business.name} (${b.business.industry ?? "small business"}). Mood and arc: ${script.music ?? "warm, modern, optimistic"}. Tasteful and modern, light percussion, leaves clear room for a voiceover, clean ending. No vocals.`,
+        durationSec: Math.ceil(totalSec) + 2,
+      });
+      music = await saveGenerated(businessId, audio, `reel-${p.contentItemId}-music`, ["reel", "music"]);
+      await prisma.contentVersion.update({ where: { id: p.versionId }, data: { script: { ...(version!.script as Prisma.JsonObject), musicMediaId: music.id } } });
+    }
+    if (music) {
+      out.musicPath = join(workDir, "music.mp3");
+      await writeFile(out.musicPath, await readMediaBytes(music));
+    }
+  } catch (err) {
+    log.warn("reel.music.failed", { contentItemId: p.contentItemId, error: (err as Error).message });
+  }
+  try {
+    let sfx = await prisma.mediaFile.findFirst({ where: { businessId, tags: { has: "sfx-whoosh" }, deletedAt: null } });
+    if (!sfx && (await hasRealProvider("VOICE"))) {
+      const audio = await generateAudioAsset({ ...ctx, operation: "reel.sfx" }, "sfx", { prompt: "very soft, clean, modern UI swoosh transition for motion graphics, airy, short, no impact", durationSec: 0.8 }).catch(() => null);
+      if (audio) sfx = await saveGenerated(businessId, audio, "sfx-whoosh", ["sfx-whoosh"]);
+    }
+    out.whooshPath = join(workDir, sfx ? "whoosh.mp3" : "whoosh.wav");
+    if (sfx) await writeFile(out.whooshPath, await readMediaBytes(sfx));
+    else await synthWhoosh(out.whooshPath);
+  } catch (err) {
+    out.whooshPath = undefined;
+    log.warn("reel.sfx.failed", { contentItemId: p.contentItemId, error: (err as Error).message });
+  }
+  return out;
+}
+
 async function renderPlan(versionId: string): Promise<RenderScene[]> {
   const v = await prisma.contentVersion.findUniqueOrThrow({ where: { id: versionId }, select: { script: true } });
   return ((v.script as { render?: RenderScene[] } | null)?.render ?? []) as RenderScene[];
@@ -440,13 +560,20 @@ export async function composeReelJob(p: JobPayloads["reel.compose"]) {
       let kind: ComposeScene["kind"] = "image";
       let path = join(workDir, `scene-${i}.png`);
       let loaded = false;
+      let layers: ComposeScene["layers"];
       if (media) {
         try {
           const bytes = await readMediaBytes(media);
+          const view = media.kind === "IMAGE" ? mediaView(media) : null;
           if (media.kind === "VIDEO") {
             kind = "video";
             path = join(workDir, `scene-${i}.mp4`);
             await writeFile(path, bytes);
+          } else if (view && view !== "photo") {
+            // A real screenshot → designed product shot (device on the brand backdrop, headline above, motion).
+            const shot = await renderScreenScene({ image: bytes, view, headline: s.headline || b.business.name, ...brandSurface(b.profile?.brandColors ?? []), rtl: b.locale !== "en", dir: workDir, key: `scene-${i}` });
+            path = shot.base;
+            layers = shot.layers;
           } else await writeFile(path, await toPng(bytes));
           loaded = true;
         } catch (err) {
@@ -474,7 +601,7 @@ export async function composeReelJob(p: JobPayloads["reel.compose"]) {
         }
       }
       // A card already shows the headline big → only the subtitle goes on top.
-      scenes.push({ kind, path, durationSec: s.durationSec, clipAudio: s.source === "presenter" && !!clip, subtitle: s.subtitle, headline: loaded ? s.headline : undefined, voicePath });
+      scenes.push({ kind, path, layers, durationSec: s.durationSec, clipAudio: s.source === "presenter" && !!clip, subtitle: s.subtitle, headline: loaded && !layers ? s.headline : undefined, voicePath });
     }
     let logoPath: string | undefined;
     if (logoPng) {
@@ -485,7 +612,9 @@ export async function composeReelJob(p: JobPayloads["reel.compose"]) {
     let video: MediaFile;
     let cover: MediaFile | null = null;
     try {
-      const { durationSec } = await composeReel({ scenes, workDir, outPath, logoPath, rtl: b.locale !== "en", accent: b.profile?.brandColors?.[0] });
+      const total = scenes.reduce((a, x) => a + x.durationSec, 0);
+      const { musicPath, whooshPath } = await reelSound(b, p, workDir, total);
+      const { durationSec } = await composeReel({ scenes, workDir, outPath, logoPath, rtl: b.locale !== "en", accent: b.profile?.brandColors?.[0], musicPath, whooshPath });
       video = await saveUpload({ businessId: p.businessId, fileName: `reel-${p.contentItemId}.mp4`, declaredMime: "video/mp4", bytes: await readFile(outPath), tags: ["ai", "reel"], source: "GENERATED" });
       await prisma.mediaFile.update({ where: { id: video.id }, data: { width: 1080, height: 1920, durationSec } });
       const coverPath = join(workDir, "cover.jpg");

@@ -20,9 +20,14 @@ const H = 1920;
 const FPS = 30;
 const FFMPEG = process.env.FFMPEG_PATH || "ffmpeg";
 
+/** A transparent full-frame (1080×1920) layer that animates in over the scene: fades in and rises `rise` px, starting at `delay` s. */
+export interface ComposeLayer { path: string; delay: number; rise: number; drift?: number }
+
 export interface ComposeScene {
   kind: "video" | "image";
   path: string;
+  /** Designed scene: the base is a static backdrop (no push-in) and the layers carry the motion. */
+  layers?: ComposeLayer[];
   durationSec: number;
   /** Use the clip's own soundtrack (AI presenter). */
   clipAudio?: boolean;
@@ -54,6 +59,16 @@ export async function mediaDuration(path: string): Promise<number | null> {
     if (m) return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
   }
   return null;
+}
+
+/** Cuts [fromSec, toSec) of an audio file into a new mp3 (re-encoded, so cuts are sample-accurate). */
+export async function cutAudio(input: string, fromSec: number, toSec: number, out: string): Promise<void> {
+  await run(["-v", "error", "-y", "-ss", fromSec.toFixed(3), "-to", toSec.toFixed(3), "-i", input, "-c:a", "libmp3lame", "-b:a", "160k", out], 60_000);
+}
+
+/** A soft built-in transition swoosh (filtered pink noise with a quick swell), used when no vendor SFX exists. */
+export async function synthWhoosh(out: string): Promise<void> {
+  await run(["-v", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=d=0.7:c=pink:r=44100:a=0.6", "-af", "highpass=f=500,lowpass=f=6000,afade=t=in:st=0:d=0.32:curve=qsin,afade=t=out:st=0.32:d=0.38:curve=qsin,volume=0.5", "-ac", "2", out], 30_000);
 }
 
 /** True when the file has an audio stream. */
@@ -133,7 +148,7 @@ export async function toPng(bytes: Uint8Array, width?: number): Promise<Buffer> 
 
 // ───────────── Composition ─────────────
 
-export async function composeReel(opts: { scenes: ComposeScene[]; workDir: string; outPath: string; logoPath?: string; rtl: boolean; accent?: string }): Promise<{ durationSec: number }> {
+export async function composeReel(opts: { scenes: ComposeScene[]; workDir: string; outPath: string; logoPath?: string; rtl: boolean; accent?: string; musicPath?: string; whooshPath?: string }): Promise<{ durationSec: number }> {
   const { scenes } = opts;
   if (!scenes.length) throw new AppError("VIDEO_GENERATION_FAILED", "Nothing to compose");
   const args: string[] = ["-hide_banner", "-loglevel", "error", "-y"];
@@ -146,10 +161,17 @@ export async function composeReel(opts: { scenes: ComposeScene[]; workDir: strin
   const capIn: number[] = [];
   const voiceIn: (number | null)[] = [];
   const clipHasAudio: boolean[] = [];
+  const layerIn: number[][] = [];
   for (const [i, s] of scenes.entries()) {
     if (s.kind === "image") args.push("-loop", "1", "-framerate", String(FPS), "-t", s.durationSec.toFixed(2), "-i", s.path);
     else args.push("-i", s.path);
     sceneIn.push(idx++);
+    const li: number[] = [];
+    for (const l of s.layers ?? []) {
+      args.push("-loop", "1", "-framerate", String(FPS), "-t", s.durationSec.toFixed(2), "-i", l.path);
+      li.push(idx++);
+    }
+    layerIn.push(li);
     const cap = join(opts.workDir, `cap-${i}.png`);
     await writeFile(cap, await captionPng({ headline: s.headline, subtitle: s.subtitle, rtl: opts.rtl, accent: opts.accent }));
     args.push("-i", cap);
@@ -167,18 +189,39 @@ export async function composeReel(opts: { scenes: ComposeScene[]; workDir: strin
   }
   args.push("-f", "lavfi", "-t", total.toFixed(2), "-i", "anullsrc=r=44100:cl=stereo");
   const silenceIn = idx++;
+  let musicIn: number | null = null;
+  if (opts.musicPath) {
+    args.push("-stream_loop", "-1", "-i", opts.musicPath);
+    musicIn = idx++;
+  }
+  let whooshIn: number | null = null;
+  if (opts.whooshPath && scenes.length > 1) {
+    args.push("-i", opts.whooshPath);
+    whooshIn = idx++;
+  }
 
   let t = 0;
   const audioLabels: string[] = [`[${silenceIn}:a]`];
   for (const [i, s] of scenes.entries()) {
     const d = s.durationSec.toFixed(3);
     const v =
-      s.kind === "image"
+      s.kind === "image" && s.layers
+        ? `[${sceneIn[i]}:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,fps=${FPS},trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p`
+        : s.kind === "image"
         ? // Slow push-in on stills (crop window drifts down) — cheap and smooth.
           `[${sceneIn[i]}:v]scale=${Math.round(W * 1.1)}:${Math.round(H * 1.1)}:force_original_aspect_ratio=increase,crop=${Math.round(W * 1.1)}:${Math.round(H * 1.1)},crop=${W}:${H}:x='(in_w-out_w)/2':y='(in_h-out_h)*t/${d}',setsar=1,fps=${FPS},trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p`
         : `[${sceneIn[i]}:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,fps=${FPS},tpad=stop_mode=clone:stop_duration=${d},trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p`;
     filters.push(`${v},fade=t=in:st=0:d=0.18[v${i}]`);
-    filters.push(`[v${i}][${capIn[i]}:v]overlay=0:0:format=auto,format=yuv420p[s${i}]`);
+    // Motion layers: each fades in and rises into place with an ease-out (cubic), then drifts gently.
+    let base = `v${i}`;
+    for (const [k, l] of (s.layers ?? []).entries()) {
+      const p = `min(max((t-${l.delay})/0.6,0),1)`;
+      const y = `${l.rise}*pow(1-${p},3)-${l.drift ?? 0}*t/${d}`;
+      filters.push(`[${layerIn[i]![k]}:v]format=rgba,setpts=PTS-STARTPTS,fade=t=in:st=${l.delay}:d=0.45:alpha=1[l${i}_${k}]`);
+      filters.push(`[${base}][l${i}_${k}]overlay=x=0:y='${y}':eval=frame:format=auto[b${i}_${k}]`);
+      base = `b${i}_${k}`;
+    }
+    filters.push(`[${base}][${capIn[i]}:v]overlay=0:0:format=auto,format=yuv420p[s${i}]`);
     const delay = Math.round(t * 1000);
     if (voiceIn[i] !== null) {
       filters.push(`[${voiceIn[i]}:a]aresample=44100,aformat=channel_layouts=stereo,atrim=0:${d},asetpts=PTS-STARTPTS,adelay=${delay}|${delay}[a${i}]`);
@@ -194,7 +237,26 @@ export async function composeReel(opts: { scenes: ComposeScene[]; workDir: strin
     filters.push(`[${logoIn}:v]scale=170:-1,format=rgba,colorchannelmixer=aa=0.92[logo]`);
     filters.push(`[vc][logo]overlay=${opts.rtl ? "48" : "W-w-48"}:96[vout]`);
   } else filters.push(`[vc]null[vout]`);
-  filters.push(`${audioLabels.join("")}amix=inputs=${audioLabels.length}:normalize=0:duration=first,loudnorm=I=-16:TP=-1.5:LRA=11,atrim=0:${total.toFixed(3)}[aout]`);
+  // Soft "motion" swoosh on every cut (slightly before it, so it lands on the transition).
+  if (whooshIn !== null) {
+    const cuts: number[] = [];
+    let at = 0;
+    for (const s of scenes.slice(0, -1)) cuts.push((at += s.durationSec));
+    filters.push(`[${whooshIn}:a]aresample=44100,aformat=channel_layouts=stereo,volume=0.45,asplit=${cuts.length}${cuts.map((_, k) => `[w${k}]`).join("")}`);
+    for (const [k, c] of cuts.entries()) {
+      const ms = Math.max(0, Math.round((c - 0.18) * 1000));
+      filters.push(`[w${k}]adelay=${ms}|${ms}[wd${k}]`);
+      audioLabels.push(`[wd${k}]`);
+    }
+  }
+  filters.push(`${audioLabels.join("")}amix=inputs=${audioLabels.length}:normalize=0:duration=first[speech]`);
+  if (musicIn !== null) {
+    // Music bed under the voice: ducked whenever someone speaks, faded in/out at the edges.
+    filters.push(`[${musicIn}:a]aresample=44100,aformat=channel_layouts=stereo,atrim=0:${total.toFixed(3)},asetpts=PTS-STARTPTS,volume=0.32,afade=t=in:d=0.8,afade=t=out:st=${Math.max(0, total - 1.5).toFixed(2)}:d=1.5[mus]`);
+    filters.push(`[speech]asplit=2[sp1][sp2]`);
+    filters.push(`[mus][sp1]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=400[duck]`);
+    filters.push(`[sp2][duck]amix=inputs=2:normalize=0:duration=first,loudnorm=I=-14:TP=-1.5:LRA=11,atrim=0:${total.toFixed(3)}[aout]`);
+  } else filters.push(`[speech]loudnorm=I=-14:TP=-1.5:LRA=11,atrim=0:${total.toFixed(3)}[aout]`);
 
   args.push(
     "-filter_complex", filters.join(";"),
@@ -219,4 +281,86 @@ export async function composeReel(opts: { scenes: ComposeScene[]; workDir: strin
 /** A JPEG frame (cover image) from the composed Reel. */
 export async function extractCover(videoPath: string, outPath: string, atSec = 1): Promise<void> {
   await run(["-hide_banner", "-loglevel", "error", "-y", "-ss", String(atSec), "-i", videoPath, "-frames:v", "1", "-q:v", "3", outPath], 60_000);
+}
+
+// ───────────── Designed screen scenes (real screenshot in a device, kinetic headline) ─────────────
+
+/**
+ * Builds a designed scene around one of the owner's real screenshots, in the style of a product ad:
+ * a clean brand backdrop, a bold headline (last line in the accent colour) and the screenshot inside a phone
+ * (mobile) or browser window (desktop) — or, for an already designed graphic, floating with a soft shadow.
+ * Returns the static backdrop and the layers that animate in.
+ */
+export async function renderScreenScene(opts: { image: Uint8Array; view: "mobile_screen" | "desktop_screen" | "mockup"; headline: string; accent: string; surface: string; ink: string; rtl: boolean; dir: string; key: string }): Promise<{ base: string; layers: ComposeLayer[] }> {
+  const { accent, surface, ink } = opts;
+  const base = join(opts.dir, `${opts.key}-base.png`);
+  const backdrop = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="${surface}"/>
+    <circle cx="${W * 0.88}" cy="${H * 0.08}" r="300" fill="#ffffff" opacity="0.55"/><circle cx="${W * 0.06}" cy="${H * 0.93}" r="360" fill="#ffffff" opacity="0.45"/></svg>`;
+  await writeFile(base, await sharp(Buffer.from(backdrop)).png().toBuffer());
+
+  // Headline layer.
+  const lines = wrap(clean(opts.headline), 18, 2);
+  const size = lines.some((l) => l.length > 14) ? 76 : 88;
+  const hl = join(opts.dir, `${opts.key}-hl.png`);
+  const dir = opts.rtl ? "rtl" : "ltr";
+  const texts = lines
+    .map((l, i) => `<text x="${W / 2}" y="${300 + i * size * 1.2}" font-family="${FONT}" font-size="${size}" font-weight="800" fill="${i === lines.length - 1 && lines.length > 1 ? accent : ink}" text-anchor="middle" direction="${dir}">${escapeXml(l)}</text>`)
+    .join("");
+  await writeFile(hl, await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${texts}</svg>`)).png().toBuffer());
+
+  // Device layer.
+  const top = lines.length > 1 ? 560 : 460;
+  const maxH = 1780 - top;
+  const src = sharp(Buffer.from(opts.image), { limitInputPixels: 80_000_000 }).rotate();
+  const meta = await src.metadata();
+  const ratio = (meta.height ?? 1) / (meta.width ?? 1);
+  let shot: Buffer;
+  let frame: { w: number; h: number; svg: string; ix: number; iy: number };
+  const roundMask = (w: number, h: number, r: number) => Buffer.from(`<svg width="${w}" height="${h}"><rect width="${w}" height="${h}" rx="${r}" fill="#fff"/></svg>`);
+  // A short phone crop (e.g. one chat bubble group) reads better as a floating card than in a half-empty phone.
+  const view = opts.view === "mobile_screen" && ratio < 1.45 ? "mockup" : opts.view;
+  if (view === "mobile_screen") {
+    // A real phone proportion (≈ 1:2) whatever the screenshot's length: long ones are cropped from the top,
+    // short ones sit at the top of a white screen.
+    const bezel = 16;
+    const ih = Math.min(1120, maxH - bezel * 2);
+    const iw = Math.round(ih / 2.05);
+    const fitted = await src.resize({ width: iw }).png().toBuffer();
+    const fh = (await sharp(fitted).metadata()).height ?? ih;
+    const screen = fh >= ih
+      ? await sharp(fitted).extract({ left: 0, top: 0, width: iw, height: ih }).png().toBuffer()
+      : await sharp({ create: { width: iw, height: ih, channels: 4, background: "#ffffff" } }).composite([{ input: fitted, left: 0, top: Math.round(Math.min(90, (ih - fh) / 2)) }]).png().toBuffer();
+    shot = await sharp(screen).composite([{ input: roundMask(iw, ih, 48), blend: "dest-in" }]).png().toBuffer();
+    const w = iw + bezel * 2;
+    const h = ih + bezel * 2;
+    frame = { w, h, ix: bezel, iy: bezel, svg: `<rect width="${w}" height="${h}" rx="64" fill="#0b0b0f"/>` };
+  } else if (view === "desktop_screen") {
+    const bar = 52;
+    const iw = 960;
+    const ih = Math.min(Math.round(iw * ratio), maxH - bar - 200);
+    shot = await src.resize(iw, ih, { fit: "cover", position: "top" }).png().toBuffer();
+    const h = ih + bar;
+    frame = {
+      w: iw, h, ix: 0, iy: bar,
+      svg: `<rect width="${iw}" height="${h}" rx="22" fill="#ffffff"/><rect width="${iw}" height="${bar}" rx="22" fill="#eef0f4"/><rect y="${bar - 22}" width="${iw}" height="22" fill="#eef0f4"/>
+        <circle cx="34" cy="${bar / 2}" r="8" fill="#ff5f57"/><circle cx="60" cy="${bar / 2}" r="8" fill="#febc2e"/><circle cx="86" cy="${bar / 2}" r="8" fill="#28c840"/>`,
+    };
+  } else {
+    const maxW = 960;
+    let iw = maxW;
+    let ih = Math.round(iw * ratio);
+    if (ih > maxH - 120) {
+      ih = maxH - 120;
+      iw = Math.round(ih / ratio);
+    }
+    shot = await src.resize(iw, ih, { fit: "cover" }).composite([{ input: roundMask(iw, ih, 32), blend: "dest-in" }]).png().toBuffer();
+    frame = { w: iw, h: ih, ix: 0, iy: 0, svg: "" };
+  }
+  const x = Math.round((W - frame.w) / 2);
+  const shadow = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><defs><filter id="s" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="28"/></filter></defs>
+    <rect x="${x + 10}" y="${top + 34}" width="${frame.w - 20}" height="${frame.h}" rx="60" fill="#0f172a" opacity="0.16" filter="url(#s)"/>
+    <g transform="translate(${x},${top})">${frame.svg}</g></svg>`;
+  const dev = join(opts.dir, `${opts.key}-dev.png`);
+  await writeFile(dev, await sharp(Buffer.from(shadow)).composite([{ input: shot, left: x + frame.ix, top: top + frame.iy }]).png().toBuffer());
+  return { base, layers: [{ path: hl, delay: 0.05, rise: 40 }, { path: dev, delay: 0.25, rise: 260, drift: 24 }] };
 }

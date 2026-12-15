@@ -179,9 +179,10 @@ export function elevenLabsVoice(cfg: ProviderRuntimeConfig): VoiceProvider {
       const voiceId = req.voiceId ?? voices[`${req.language}_${req.gender ?? "female"}`] ?? voices.default;
       if (!voiceId) throw new AppError("AI_NO_PROVIDER", "No ElevenLabs voice configured (config.voices)");
       const useModel = req.language === "he" && !HEBREW_TTS_MODELS.has(model) ? "eleven_v3" : model;
-      const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`, {
+      const path = req.timestamps ? "/with-timestamps" : "";
+      const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}${path}?output_format=mp3_44100_128`, {
         method: "POST",
-        headers: { "xi-api-key": apiKey, "content-type": "application/json", accept: "audio/mpeg" },
+        headers: { "xi-api-key": apiKey, "content-type": "application/json", accept: req.timestamps ? "application/json" : "audio/mpeg" },
         body: JSON.stringify({ text: req.text, model_id: useModel, language_code: req.language }),
         signal: AbortSignal.timeout(120_000),
       });
@@ -191,12 +192,41 @@ export function elevenLabsVoice(cfg: ProviderRuntimeConfig): VoiceProvider {
           retryable: res.status === 429 || res.status >= 500,
         });
       }
+      if (req.timestamps) {
+        const j = (await res.json()) as { audio_base64: string; alignment?: { characters: string[]; character_start_times_seconds: number[]; character_end_times_seconds: number[] } };
+        const a = j.alignment;
+        return {
+          audio: { data: new Uint8Array(Buffer.from(j.audio_base64, "base64")), mimeType: "audio/mpeg" },
+          usage: { units: req.text.length, model: useModel },
+          alignment: a ? { characters: a.characters, startSec: a.character_start_times_seconds, endSec: a.character_end_times_seconds } : undefined,
+        };
+      }
       return {
         audio: { data: new Uint8Array(await res.arrayBuffer()), mimeType: "audio/mpeg" },
         usage: { units: req.text.length, model: useModel },
       };
     },
+    async music(req) {
+      return audioAsset(apiKey, "https://api.elevenlabs.io/v1/music?output_format=mp3_44100_128", {
+        prompt: req.prompt.slice(0, 2000), music_length_ms: Math.round(Math.min(120, Math.max(10, req.durationSec)) * 1000), model_id: "music_v1", force_instrumental: true,
+      }, Math.ceil(req.durationSec), "music_v1");
+    },
+    async soundEffect(req) {
+      return audioAsset(apiKey, "https://api.elevenlabs.io/v1/sound-generation?output_format=mp3_44100_128", {
+        text: req.prompt.slice(0, 500), duration_seconds: Math.min(5, Math.max(0.5, req.durationSec)), prompt_influence: 0.6,
+      }, 1, "sound-generation");
+    },
   };
+}
+
+async function audioAsset(apiKey: string | undefined, url: string, body: Record<string, unknown>, units: number, model: string) {
+  if (!apiKey) throw new AppError("AI_NO_PROVIDER", "ElevenLabs has no API key");
+  const res = await fetch(url, { method: "POST", headers: { "xi-api-key": apiKey, "content-type": "application/json", accept: "audio/mpeg" }, body: JSON.stringify(body), signal: AbortSignal.timeout(180_000) });
+  if (!res.ok) {
+    const detail = (await res.json().catch(() => null)) as { detail?: { status?: string } } | null;
+    throw new AppError("AI_PROVIDER_ERROR", `ElevenLabs ${res.status}${detail?.detail?.status ? ` (${detail.detail.status})` : ""}`, { retryable: res.status === 429 || res.status >= 500 });
+  }
+  return { audio: { data: new Uint8Array(await res.arrayBuffer()), mimeType: "audio/mpeg" }, usage: { units, model } };
 }
 
 let registered = false;

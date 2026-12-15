@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ContentGoal, ContentItem, ContentType, ContentVersion } from "@marketmind/db";
 import { generateJson } from "../ai/runtime";
-import { agentSystemPrompt, pick, seeded, type BrandBrain } from "./brand";
+import { agentSystemPrompt, spokenDialect, pick, seeded, type BrandBrain } from "./brand";
 
 /**
  * Creative agents: Copywriter (hooks, captions, CTA, hashtags, scripts), Reel Creator (scenes),
@@ -39,6 +39,7 @@ export const ReelScriptSchema = z.object({
     z.object({
       visual: z.string().describe("what we see"),
       source: z.enum(["uploaded_video", "uploaded_image", "ai_video", "presenter", "card"]).describe("card = a designed brand slide (brand colours, big text; the last one shows the real logo)"),
+      mediaRef: z.string().describe("for uploaded_image / uploaded_video: the ref of the owner's file to show (e.g. img3, vid1) — pick the one whose description fits this scene; empty string otherwise"),
       voiceover: z.string(),
       overlay: z.string().describe("on-screen text"),
       durationSec: z.number(),
@@ -128,10 +129,10 @@ export function reelFixture(b: BrandBrain, item: Pick<ContentItem, "topic" | "go
   const src = hasUploads ? "uploaded_video" : "ai_video";
   const s = (he: string, en: string, ar: string) => pick(b.locale, { he, en, ar });
   const scenes = [
-    { visual: s("קלוז-אפ דינמי — פתיחה חזקה", "Dynamic close-up — strong opening", "لقطة قريبة ديناميكية — افتتاحية قوية"), source: src as "uploaded_video" | "ai_video", voiceover: post.hook, overlay: post.headline, durationSec: 3 },
-    { visual: s("התהליך / המוצר בפעולה", "The process / product in action", "العملية / المنتج أثناء العمل"), source: src as "uploaded_video" | "ai_video", voiceover: s("ככה זה נראה אצלנו, כל יום.", "This is what it looks like here, every day.", "هكذا يبدو الأمر عندنا كل يوم."), overlay: s("מאחורי הקלעים", "Behind the scenes", "خلف الكواليس"), durationSec: 5 },
-    { visual: s("לקוח מרוצה / תוצאה סופית", "Happy customer / final result", "زبون سعيد / النتيجة النهائية"), source: src as "uploaded_video" | "ai_video", voiceover: s("והתוצאה מדברת בעד עצמה.", "And the result speaks for itself.", "والنتيجة تتحدث عن نفسها."), overlay: "✨", durationSec: 4 },
-    { visual: s("לוגו + קריאה לפעולה", "Logo + call to action", "الشعار + دعوة للتواصل"), source: "card" as const, voiceover: post.cta, overlay: post.cta, durationSec: 3 },
+    { visual: s("קלוז-אפ דינמי — פתיחה חזקה", "Dynamic close-up — strong opening", "لقطة قريبة ديناميكية — افتتاحية قوية"), source: src as "uploaded_video" | "ai_video", voiceover: post.hook, overlay: post.headline, durationSec: 3, mediaRef: "" },
+    { visual: s("התהליך / המוצר בפעולה", "The process / product in action", "العملية / المنتج أثناء العمل"), source: src as "uploaded_video" | "ai_video", voiceover: s("ככה זה נראה אצלנו, כל יום.", "This is what it looks like here, every day.", "هكذا يبدو الأمر عندنا كل يوم."), overlay: s("מאחורי הקלעים", "Behind the scenes", "خلف الكواليس"), durationSec: 5, mediaRef: "" },
+    { visual: s("לקוח מרוצה / תוצאה סופית", "Happy customer / final result", "زبون سعيد / النتيجة النهائية"), source: src as "uploaded_video" | "ai_video", voiceover: s("והתוצאה מדברת בעד עצמה.", "And the result speaks for itself.", "والنتيجة تتحدث عن نفسها."), overlay: "✨", durationSec: 4, mediaRef: "" },
+    { visual: s("לוגו + קריאה לפעולה", "Logo + call to action", "الشعار + دعوة للتواصل"), source: "card" as const, voiceover: post.cta, overlay: post.cta, durationSec: 3, mediaRef: "" },
   ];
   return {
     idea: s(`Reel קצר שמראה את ${item.topic ?? "העסק"} מקרוב`, `A short Reel showing ${item.topic ?? "the business"} up close`, `ريل قصير يُظهر ${item.topic ?? "المشروع"} عن قرب`),
@@ -177,7 +178,7 @@ Visual honesty: never have the image model draw this business's own app/software
   return data;
 }
 
-export async function writeReelScript(b: BrandBrain, item: ContentItem, seed: ContentVersion | null, uploads: { images: number; videos: number; targetSec?: number }, agentRunId?: string, extraInstruction?: string): Promise<ReelScript> {
+export async function writeReelScript(b: BrandBrain, item: ContentItem, seed: ContentVersion | null, uploads: { images: number; videos: number; targetSec?: number; catalog?: string }, agentRunId?: string, extraInstruction?: string): Promise<ReelScript> {
   const target = uploads.targetSec ?? 30;
   const { data } = await generateJson(
     { businessId: b.business.id, agent: "REEL_CREATOR", operation: "content.reelScript", agentRunId, credit: { op: "text.caption", units: 2 } },
@@ -186,13 +187,15 @@ export async function writeReelScript(b: BrandBrain, item: ContentItem, seed: Co
       prompt: `Write an Instagram Reel of about ${target} seconds in total (scene durations must add up to ${target} ± 3 seconds; that is roughly ${Math.max(3, Math.round(target / 5))} scenes).
 ${itemBrief(item, seed)}
 Available owner media: ${uploads.videos} real videos, ${uploads.images} real photos/screenshots.${uploads.videos + uploads.images === 0 ? " There are NO real photos or screenshots: never plan an \"uploaded_video\"/\"uploaded_image\" scene." : ""}
+${uploads.catalog ? `The owner's files (ref (kind): what it shows):\n${uploads.catalog}\nScreens (mobile_screen/desktop_screen/mockup) are shown as a designed product shot: inside a phone/browser on the brand backdrop with the overlay as a bold headline above it — the strongest way to show the product. Use each file at most once, pick the one that matches what the voiceover says, and give it as mediaRef.` : ""}
 Scene sources:
 - "uploaded_video"/"uploaded_image": the owner's real media (only when it exists). The only way to show this business's own app/software screens, real products, place or team.
 - "ai_video": generated footage, only for generic people / places / moods (e.g. an empty waiting room, a busy hand on a phone). It can't show real screens, logos or readable text, and must never stand in for this business's own product or app.
 - "card": a designed brand slide with one short punchy headline (the overlay, max ~6 words). Use it for product features/benefits when there is no real media for them, for numbers/claims, and ALWAYS for the final scene (end card: the real logo + the CTA).
 - "presenter": only if the topic needs someone talking to camera.
 Write like a senior motion designer: a strong visual hook, one idea per scene, varied shots, overlays short and readable, every scene earning its place.
-Write the voiceover in the dialect the business's customers speak (as in the brand voice), consistently from the first scene to the last.
+Voiceover: ${spokenDialect(b)}, the same dialect in every scene. It is one person talking naturally to a friend, warm and sensitive, not an ad being read: short spoken phrases, natural rhythm, a real reaction here and there; no slogans, no announcer tone. You may add at most two ElevenLabs delivery tags in square brackets where they help (e.g. [warmly], [softly], [light laugh]); they are spoken as delivery, never shown.
+Overlays and subtitles use the same dialect.
 ${extraInstruction ? `Owner instruction: ${extraInstruction}` : ""}`,
       schema: ReelScriptSchema,
       schemaName: "reel_script",

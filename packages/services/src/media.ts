@@ -151,6 +151,12 @@ function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+/** The brand's accent (strong colour), surface (light tint) and ink, derived from its palette. */
+export function brandSurface(colors: string[]): { accent: string; surface: string; ink: string } {
+  const valid = colors.filter((c) => hexRgb(c));
+  return { accent: valid.find((c) => luminance(c) < 0.45) ?? "#1f2937", surface: valid.find((c) => luminance(c) > 0.75) ?? "#f7f7f8", ink: "#0f172a" };
+}
+
 /**
  * Renders a clean on-brand card (solid brand surface, one strong headline, no gradients) as PNG.
  * Used when no image provider is configured, for text/claim slides in Reels, and as the Reel end card
@@ -158,11 +164,8 @@ function luminance(hex: string): number {
  */
 export async function renderBrandCard(opts: { headline: string; sub?: string; cta?: string; logo?: Uint8Array; businessName: string; colors: string[]; aspectRatio: keyof typeof SIZES; rtl: boolean }): Promise<Uint8Array> {
   const [w, h] = SIZES[opts.aspectRatio];
-  const valid = opts.colors.filter((c) => hexRgb(c));
   // Accent: the brand's most saturated/darker colour; surface: its light tint when it has one, else near-white.
-  const accent = valid.find((c) => luminance(c) < 0.45) ?? "#1f2937";
-  const surface = valid.find((c) => luminance(c) > 0.75) ?? "#f7f7f8";
-  const ink = "#0f172a";
+  const { accent, surface, ink } = brandSurface(opts.colors);
   const end = Boolean(opts.logo || opts.cta);
   const lines = wrap(opts.headline, opts.aspectRatio === "16:9" ? 30 : 16, 4);
   const fontSize = lines.length > 2 ? 84 : 100;

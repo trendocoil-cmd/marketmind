@@ -10,6 +10,7 @@ import {
   type UsageReport,
   type VideoRequest,
   type VoiceRequest,
+  type AudioAssetRequest,
   type PresenterRequest,
   type TextRequest,
 } from "@marketmind/core";
@@ -211,7 +212,17 @@ export async function pollPresenter(providerKey: string, jobId: string) {
 
 export async function synthesizeVoice(ctx: AICallContext, req: VoiceRequest) {
   const { value, providerKey } = await run("VOICE", { ...ctx, credit: ctx.credit ?? { op: "voice.generate" } }, 120_000, (p) => p.synthesize(req));
-  return { audio: value.audio, providerKey };
+  return { audio: value.audio, alignment: value.alignment, providerKey };
+}
+
+/** Background music or a sound effect from the voice vendor (when it offers them). Free for the business. */
+export async function generateAudioAsset(ctx: AICallContext, kind: "music" | "sfx", req: AudioAssetRequest) {
+  const { value } = await run("VOICE", ctx, 200_000, (p) => {
+    const fn = kind === "music" ? p.music : p.soundEffect;
+    if (!fn) throw new AppError("AI_NO_PROVIDER", `Voice provider ${p.key} has no ${kind}`);
+    return fn.call(p, req);
+  });
+  return value.audio;
 }
 
 /** True when a real (non-mock) vendor is configured for the kind — the Reel pipeline plans scenes around it. */

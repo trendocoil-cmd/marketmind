@@ -147,6 +147,23 @@ Arabic style (important): write the way Arabs in Israel ("عرب الـ48") actu
 `;
 }
 
+/** True for a business in Israel (Arabic there is the dialect of Arab citizens of Israel, not Egyptian/Gulf/MSA). */
+function inIsrael(b: BrandBrain): boolean {
+  const biz = b.business;
+  return biz.timezone === "Asia/Jerusalem" || /^\+?972/.test((biz.phone ?? biz.whatsapp ?? "").replace(/[\s-]/g, "")) || /\.co\.il|\.org\.il|\.il\b/i.test(biz.website ?? "");
+}
+
+/** How customers of this business actually speak: the register for captions and, above all, voiceovers. */
+export function spokenDialect(b: BrandBrain): string {
+  if (b.locale === "ar") {
+    return inIsrael(b)
+      ? "the everyday spoken Arabic of Arab citizens of Israel (\"عرب الـ48\", Galilee / Triangle): colloquial northern Palestinian, e.g. شو، هيك، كتير، بدّك، منيح، إشي، هلّأ، مش، ليش، عشان، بلاش/ببلاش, with the Hebrew loanwords people there really use when natural. Never Egyptian, Gulf or formal MSA"
+      : "the everyday colloquial Arabic of the business's own city and customers (never formal MSA in speech)";
+  }
+  if (b.locale === "he") return "natural everyday Israeli Hebrew, as people really talk";
+  return "natural conversational English";
+}
+
 export function agentSystemPrompt(role: string, b: BrandBrain, extra = ""): string {
   return `You are the ${role} on an AI marketing team that runs Instagram marketing for a small business.
 Work like a senior specialist at a top agency: specific, practical, on-brand, never generic.
