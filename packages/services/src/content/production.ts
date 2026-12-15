@@ -8,7 +8,7 @@ import { generateAudioAsset, generateImages, generateJson, hasRealProvider, poll
 import { assertBrandReady, loadBrandBrain, spokenDialect, type BrandBrain } from "../agents/brand";
 import { aspectFor, reviseContent, writePostCopy, writeReelScript, type PostCopy, type ReelScript } from "../agents/creative";
 import { withAgentRun } from "../agents/run";
-import { assertCanCreate, creditCost, getEntitlements, refundCredits } from "../entitlements";
+import { assertCanCreate, creditCost, getCreditBalances, getEntitlements, refundCredits } from "../entitlements";
 import { dispatch } from "../jobs/dispatch";
 import { brandSurface, mediaUrl, readMediaBytes, renderBrandCard, saveGenerated, saveUpload } from "../media";
 import { composeReel, cutAudio, extractCover, mediaDuration, renderScreenScene, silences, synthWhoosh, toPng, type ComposeScene } from "./compose";
@@ -225,6 +225,11 @@ export async function generateReel(businessId: string, contentItemId: string, ag
         ...videos.slice(0, 10).map((m, k) => `vid${k + 1} (video): ${m.altText || m.fileName}`),
       ].join("\n");
       const targetSec = item.reel?.durationSec && item.reel.durationSec >= 10 ? Math.min(90, item.reel.durationSec) : DEFAULT_REEL_SEC;
+      // Cheap early stop (before any writing/voice is paid for) when there is clearly no video budget left.
+      if (await hasRealProvider("VIDEO")) {
+        const have = (await getCreditBalances(businessId)).VIDEO ?? 0;
+        if (have < creditCost("video.second", 8).amount) throw new AppError("INSUFFICIENT_CREDITS", "Not enough VIDEO credits", { details: { type: "VIDEO", have } });
+      }
       await progress("Writing your Reel script...");
       const script = await writeReelScript(b, item, seed, { images: images.length, videos: videos.length, targetSec, catalog }, agentRunId);
       const version = await prisma.contentVersion.create({
@@ -403,6 +408,13 @@ async function startReelRender(b: BrandBrain, item: ContentItem, version: Conten
   const tier = (await getEntitlements(businessId)).planKey ?? undefined;
   const jobs: ReelSceneJob[] = [];
   const photos = images.filter((m) => (mediaView(m) ?? "photo") === "photo");
+  // All footage or none: a Reel whose people scenes silently fall back to stills looks broken. Check the
+  // video credits for every clip up front and stop with a clear "top up" error instead.
+  if (videoOn) {
+    const needed = plan.filter((sc) => sc.source === "ai_video").reduce((a, sc) => a + creditCost("video.second", Math.ceil(sc.durationSec)).amount, 0);
+    const have = (await getCreditBalances(businessId)).VIDEO ?? 0;
+    if (needed > have) throw new AppError("INSUFFICIENT_CREDITS", "Not enough VIDEO credits", { details: { type: "VIDEO", needed, have } });
+  }
   let im = 0;
   for (const [i, scene] of plan.entries()) {
     const ctx = { businessId, agent: "REEL_CREATOR" as const, agentRunId };
