@@ -178,14 +178,16 @@ export async function renderBrandCard(opts: { headline: string; sub?: string; ct
   const x = w / 2;
   const font = "Rubik, Arial, 'Noto Sans Hebrew', 'Noto Sans Arabic', sans-serif";
   const dir = opts.rtl ? 'direction="rtl"' : "";
-  const ctaW = opts.cta ? Math.min(w - 160, 120 + opts.cta.length * 30) : 0;
+  // The CTA always fits on its button: long text gets a smaller size instead of being cut.
+  const ctaSize = opts.cta ? Math.max(28, Math.min(42, Math.floor((w - 280) / (opts.cta.length * 0.56)))) : 42;
+  const ctaW = opts.cta ? Math.min(w - 160, 120 + Math.round(opts.cta.length * ctaSize * 0.56)) : 0;
   const ctaY = startY + blockH + 150;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-  <rect width="${w}" height="${h}" fill="${surface}"/>
+  <rect width="${w}" height="${h}" fill="${end ? "#ffffff" : surface}"/>
   <rect x="${x - 60}" y="${startY - fontSize - 70}" width="120" height="12" rx="6" fill="${accent}"/>
   <g font-family="${font}" text-anchor="middle" ${dir}>
     ${lines.map((l, i) => `<text x="${x}" y="${startY + i * lh}" font-size="${fontSize}" font-weight="800" fill="${ink}">${escapeXml(l)}</text>`).join("\n    ")}
-    ${opts.cta ? `<rect x="${x - ctaW / 2}" y="${ctaY - 62}" width="${ctaW}" height="104" rx="52" fill="${accent}"/><text x="${x}" y="${ctaY + 4}" font-size="42" font-weight="700" fill="#ffffff">${escapeXml(opts.cta.slice(0, 40))}</text>` : ""}
+    ${opts.cta ? `<rect x="${x - ctaW / 2}" y="${ctaY - 62}" width="${ctaW}" height="104" rx="52" fill="${accent}"/><text x="${x}" y="${ctaY + 4}" font-size="${ctaSize}" font-weight="700" fill="#ffffff">${escapeXml(opts.cta.slice(0, 70))}</text>` : ""}
     ${opts.sub ? `<text x="${x}" y="${opts.cta ? ctaY + 130 : startY + blockH + 110}" font-size="40" font-weight="500" fill="${ink}" opacity="0.7" direction="ltr">${escapeXml(opts.sub.slice(0, 60))}</text>` : ""}
     ${opts.logo ? "" : `<text x="${x}" y="${h - 110}" font-size="36" font-weight="600" fill="${ink}" opacity="0.55">${escapeXml(opts.businessName)}</text>`}
   </g>

@@ -1,6 +1,7 @@
 import { westernDigits } from "./digits";
 import { execFile } from "node:child_process";
-import { writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AppError, createLogger } from "@marketmind/core";
 import sharp from "sharp";
@@ -65,6 +66,20 @@ export async function mediaDuration(path: string): Promise<number | null> {
 /** Cuts [fromSec, toSec) of an audio file into a new mp3 (re-encoded, so cuts are sample-accurate). */
 export async function cutAudio(input: string, fromSec: number, toSec: number, out: string): Promise<void> {
   await run(["-v", "error", "-y", "-ss", fromSec.toFixed(3), "-to", toSec.toFixed(3), "-i", input, "-c:a", "libmp3lame", "-b:a", "160k", out], 60_000);
+}
+
+/** Plays a voice clip slightly faster (factor ≤ 1.15 keeps it natural); returns mp3 bytes. */
+export async function speedAudio(bytes: Uint8Array, factor: number): Promise<Uint8Array> {
+  const dir = await mkdtemp(join(tmpdir(), "mm-tempo-"));
+  try {
+    const inp = join(dir, "in.mp3");
+    const out = join(dir, "out.mp3");
+    await writeFile(inp, bytes);
+    await run(["-v", "error", "-y", "-i", inp, "-af", `atempo=${Math.min(1.15, Math.max(1, factor)).toFixed(3)}`, "-c:a", "libmp3lame", "-b:a", "160k", out], 60_000);
+    return new Uint8Array(await readFile(out));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 /** Pauses in a voice take: [start, end] of every stretch quieter than -35 dB for at least `minSec`. */
@@ -139,27 +154,44 @@ const FONT = "'Noto Sans Hebrew', 'Noto Sans Arabic', 'Heebo', 'Assistant', 'Ari
 export async function captionPng(opts: { headline?: string; subtitle?: string; rtl: boolean; accent?: string }): Promise<Buffer> {
   const dir = opts.rtl ? "rtl" : "ltr";
   const parts: string[] = [];
-  const block = (lines: string[], size: number, yTop: number, bg: string, weight: number) => {
-    const lh = Math.round(size * 1.3);
-    const padX = 36;
-    const padY = 22;
-    const widest = Math.max(...lines.map((l) => l.length));
-    const boxW = Math.min(W - 96, Math.round(widest * size * 0.56) + padX * 2);
-    const boxH = lines.length * lh + padY * 2;
-    const x = (W - boxW) / 2;
-    parts.push(`<rect x="${x}" y="${yTop}" width="${boxW}" height="${boxH}" rx="28" fill="${bg}"/>`);
-    lines.forEach((l, i) => {
-      parts.push(
-        `<text x="${W / 2}" y="${yTop + padY + lh * i + size}" font-family="${FONT}" font-size="${size}" font-weight="${weight}" fill="#ffffff" text-anchor="middle" direction="${dir}">${escapeXml(l)}</text>`,
-      );
-    });
-  };
+  // Clean, light style: the headline is big white type with a soft shadow (no box); the subtitle sits in a white pill.
+  const defs = `<defs><filter id="sh" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur in="SourceAlpha" stdDeviation="10"/><feOffset dy="4" result="b"/><feComponentTransfer><feFuncA type="linear" slope="0.55"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="pill" x="-10%" y="-30%" width="120%" height="160%"><feGaussianBlur in="SourceAlpha" stdDeviation="14"/><feOffset dy="6"/><feComponentTransfer><feFuncA type="linear" slope="0.18"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
+  parts.push(defs);
   const headline = clean(opts.headline);
   const subtitle = clean(opts.subtitle);
-  if (headline) block(wrap(headline, 22, 2), 64, 250, opts.accent ? `${opts.accent}e6` : "rgba(17,17,17,0.82)", 800);
+  if (headline) {
+    // A white label with dark type: readable on any footage, in the same clean family as the subtitles.
+    const lines = wrap(headline, 20, 2);
+    const size = 58;
+    const lh = Math.round(size * 1.28);
+    const padX = 44;
+    const padY = 26;
+    const widest = Math.max(...lines.map((l) => l.length));
+    const boxW = Math.min(W - 140, Math.round(widest * size * 0.56) + padX * 2);
+    const boxH = lines.length * lh + padY * 2;
+    const x = (W - boxW) / 2;
+    const yTop = 230;
+    parts.push(`<rect x="${x}" y="${yTop}" width="${boxW}" height="${boxH}" rx="30" fill="#ffffff" fill-opacity="0.96" filter="url(#pill)"/>`);
+    lines.forEach((l, i) => {
+      parts.push(`<text x="${W / 2}" y="${yTop + padY + lh * i + size * 1.0}" font-family="${FONT}" font-size="${size}" font-weight="800" fill="${i === lines.length - 1 && lines.length > 1 && opts.accent ? opts.accent : "#111318"}" text-anchor="middle" direction="${dir}">${escapeXml(l)}</text>`);
+    });
+  }
   if (subtitle) {
     const lines = wrap(subtitle, 30, 3);
-    block(lines, 50, 1430 - (lines.length - 1) * 33, "rgba(0,0,0,0.62)", 700);
+    const size = 46;
+    const lh = Math.round(size * 1.36);
+    const padX = 40;
+    const padY = 24;
+    const widest = Math.max(...lines.map((l) => l.length));
+    const boxW = Math.min(W - 112, Math.round(widest * size * 0.55) + padX * 2);
+    const boxH = lines.length * lh + padY * 2;
+    const x = (W - boxW) / 2;
+    const yTop = 1440 - (lines.length - 1) * 30;
+    parts.push(`<rect x="${x}" y="${yTop}" width="${boxW}" height="${boxH}" rx="30" fill="#ffffff" fill-opacity="0.95" filter="url(#pill)"/>`);
+    lines.forEach((l, i) => {
+      parts.push(`<text x="${W / 2}" y="${yTop + padY + lh * i + size * 1.02}" font-family="${FONT}" font-size="${size}" font-weight="600" fill="#111318" text-anchor="middle" direction="${dir}">${escapeXml(l)}</text>`);
+    });
   }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${parts.join("")}</svg>`;
   return sharp(Buffer.from(svg)).png().toBuffer();
@@ -317,26 +349,26 @@ export async function extractCover(videoPath: string, outPath: string, atSec = 1
  * Returns the static backdrop and the layers that animate in.
  */
 export async function renderScreenScene(opts: { image: Uint8Array; view: "mobile_screen" | "desktop_screen" | "mockup"; headline: string; accent: string; surface: string; ink: string; rtl: boolean; dir: string; key: string }): Promise<{ base: string; layers: ComposeLayer[] }> {
-  const { accent, surface, ink } = opts;
+  const { accent, ink } = opts;
   const base = join(opts.dir, `${opts.key}-base.png`);
-  const backdrop = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="${surface}"/>
-    <circle cx="${W * 0.88}" cy="${H * 0.08}" r="300" fill="#ffffff" opacity="0.55"/><circle cx="${W * 0.06}" cy="${H * 0.93}" r="360" fill="#ffffff" opacity="0.45"/></svg>`;
+  // Clean, light: a plain white page; the device and the type carry the design.
+  const backdrop = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#ffffff"/></svg>`;
   await writeFile(base, await sharp(Buffer.from(backdrop)).png().toBuffer());
 
   // Headline layer.
   const lines = wrap(clean(opts.headline), 18, 2);
-  const size = lines.some((l) => l.length > 14) ? 76 : 88;
+  const size = lines.some((l) => l.length > 14) ? 68 : 78;
   const hl = join(opts.dir, `${opts.key}-hl.png`);
   const dir = opts.rtl ? "rtl" : "ltr";
   const texts = lines
-    .map((l, i) => `<text x="${W / 2}" y="${300 + i * size * 1.2}" font-family="${FONT}" font-size="${size}" font-weight="800" fill="${i === lines.length - 1 && lines.length > 1 ? accent : ink}" text-anchor="middle" direction="${dir}">${escapeXml(l)}</text>`)
+    .map((l, i) => `<text x="${W / 2}" y="${230 + i * size * 1.18}" font-family="${FONT}" font-size="${size}" font-weight="800" fill="${i === lines.length - 1 && lines.length > 1 ? accent : ink}" text-anchor="middle" direction="${dir}">${escapeXml(l)}</text>`)
     .join("");
   await writeFile(hl, await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${texts}</svg>`)).png().toBuffer());
 
   // Device layer.
-  const top = lines.length > 1 ? 560 : 460;
+  const top = lines.length > 1 ? 420 : 340;
   // The device ends above the subtitle band (≈ y 1400) so captions never cover the screen.
-  const maxH = 1380 - top;
+  const maxH = 1340 - top;
   const src = sharp(Buffer.from(opts.image), { limitInputPixels: 80_000_000 }).rotate();
   const meta = await src.metadata();
   const ratio = (meta.height ?? 1) / (meta.width ?? 1);

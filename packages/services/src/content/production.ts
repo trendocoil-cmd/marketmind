@@ -11,7 +11,7 @@ import { withAgentRun } from "../agents/run";
 import { assertCanCreate, creditCost, getCreditBalances, getEntitlements, refundCredits } from "../entitlements";
 import { dispatch } from "../jobs/dispatch";
 import { brandSurface, mediaUrl, readMediaBytes, renderBrandCard, saveGenerated, saveUpload } from "../media";
-import { composeReel, cutAudio, extractCover, mediaDuration, renderScreenScene, silences, synthWhoosh, toPng, type ComposeScene } from "./compose";
+import { composeReel, cutAudio, speedAudio, extractCover, mediaDuration, renderScreenScene, silences, synthWhoosh, toPng, type ComposeScene } from "./compose";
 import { notify } from "../notifications";
 import { describeMedia, mediaView } from "./media-insight";
 import { hasDigits, westernDigits } from "./digits";
@@ -258,7 +258,9 @@ async function reelPool(businessId: string, seed: Awaited<ReturnType<typeof late
   const videos = uniq([...seedReal.filter((m) => m.kind === "VIDEO"), ...media.videos]).sort((a, z) => a.createdAt.getTime() - z.createdAt.getTime() || a.id.localeCompare(z.id));
   // Fixed order (upload time) so imgN names the same file in every version and revision.
   const byAge = (a: MediaFile, z: MediaFile) => a.createdAt.getTime() - z.createdAt.getTime() || a.id.localeCompare(z.id);
-  const images = uniq([...seedReal.filter((m) => m.kind === "IMAGE"), ...media.productImages, ...media.businessImages]).sort(byAge).slice(0, 20);
+  // Pictures the owner had edited for a Reel stay available, so an edit is never paid for twice.
+  const edited = await prisma.mediaFile.findMany({ where: { businessId, kind: "IMAGE", deletedAt: null, tags: { has: "edited" } }, orderBy: { createdAt: "desc" }, take: 6 });
+  const images = uniq([...seedReal.filter((m) => m.kind === "IMAGE"), ...edited, ...media.productImages, ...media.businessImages]).sort(byAge).slice(0, 20);
   // Like a designer, look through the folder first: what is each photo / screenshot?
   await describeMedia(businessId, images, agentRunId);
   const catalog = [
@@ -352,6 +354,13 @@ async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, 
       log.warn("reel.voice.fallback", { contentItemId: item.id, from: speaker.voiceId, to: alt.id, error: (err as Error).message });
       return narrateOneTake(ctx, lines, { language: b.locale, voiceId: alt.id, gender: speaker.gender, style });
     });
+    // The planned length is a ceiling: a take that runs long is played up to 12% faster (still natural).
+    const total = cuts.reduce((sum, c, i) => sum + (c ? c.len : out[i]!.durationSec), 0);
+    const tempo = Math.min(1.12, total / targetSec);
+    if (tempo > 1.01) {
+      for (const c of cuts) if (c) { c.bytes = await speedAudio(c.bytes, tempo); c.len /= tempo; }
+      log.info("reel.voice.tempo", { contentItemId: item.id, totalSec: Math.round(total * 10) / 10, tempo: Math.round(tempo * 100) / 100 });
+    }
     for (const [i, c] of cuts.entries()) {
       if (!c) continue;
       const file = await saveGenerated(b.business.id, { data: c.bytes, mimeType: "audio/mpeg" }, `reel-${item.id}-voice-${i}`, ["reel", "voice"]);
@@ -754,7 +763,7 @@ export async function composeReelJob(p: JobPayloads["reel.compose"]) {
         }
       }
       // A card already shows the headline big → only the subtitle goes on top.
-      scenes.push({ kind, path, layers, durationSec: s.durationSec, clipAudio: s.source === "presenter" && !!clip, subtitle: s.subtitle, headline: loaded && !layers ? s.headline : undefined, voicePath });
+      scenes.push({ kind, path, layers, durationSec: s.durationSec, clipAudio: s.source === "presenter" && !!clip, subtitle: s.endCard ? undefined : s.subtitle, headline: loaded && !layers ? s.headline : undefined, voicePath });
     }
     let logoPath: string | undefined;
     if (logoPng) {
