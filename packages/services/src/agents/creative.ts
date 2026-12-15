@@ -271,6 +271,7 @@ Owner's request: "${request}"
 
 Return the whole Reel with the request applied. Scenes the request does not touch must stay byte-for-byte identical (same source, mediaRef, visual, voiceover, overlay, durationSec) so their footage can be reused. When the owner says a screen/photo is wrong, pick the file from the list whose description really matches (by mediaRef).
 When the owner asks to adapt or change what one of their own pictures shows (e.g. turn a barbershop booking page into a nail salon's, change a name, service or price), you CAN edit it: keep that scene on the same mediaRef and add an imageEdits entry for that file. Never drop the owner's screen for AI footage because it shows the wrong thing: edit it instead. replyToOwner must say exactly what will be edited.
+What you can change here: the scenes (which shot or file, the order, the length), on-screen texts, the voiceover, the caption, the hashtags, the music brief and edits to the owner's pictures. You can NOT change the Reel's visual design (backgrounds, fonts, colours, frames, layout of the screen scenes): that comes from the brand's own look. If the owner asks for a design change, leave the scenes as they are and say honestly in replyToOwner that the design cannot be changed from this chat and that you passed the request on; never claim or describe a change you did not make.
 ${reelSceneRules(b)}`,
       schema: ReelRevisionSchema,
       schemaName: "reel_revision",

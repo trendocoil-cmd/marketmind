@@ -366,7 +366,7 @@ function ChangeChat({ t, data, locale, canEdit, disabled, onSent, onError }: { t
             <div key={m.id} className={cn("max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm", m.author === "USER" ? "ms-auto rounded-se-sm bg-brand text-white" : m.author === "AI" ? "me-auto rounded-ss-sm bg-surface-muted" : "mx-auto bg-transparent text-xs text-muted")}>
               {m.author === "AI" && <Sparkles className="mb-1 size-3.5 text-brand" />}
               <p className="whitespace-pre-wrap">{m.body}</p>
-              <p className={cn("mt-1 text-[10px]", m.author === "USER" ? "text-white/70" : "text-muted")}>{relativeTime(m.createdAt, locale)}{m.channel === "WHATSAPP" ? " · WhatsApp" : ""}</p>
+              <p suppressHydrationWarning className={cn("mt-1 text-[10px]", m.author === "USER" ? "text-white/70" : "text-muted")}>{relativeTime(m.createdAt, locale)}{m.channel === "WHATSAPP" ? " · WhatsApp" : ""}</p>
             </div>
           ))}
         </div>

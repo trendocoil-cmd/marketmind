@@ -13,7 +13,7 @@ import { dispatch } from "../jobs/dispatch";
 import { brandSurface, mediaUrl, readMediaBytes, renderBrandCard, saveGenerated, saveUpload } from "../media";
 import { composeReel, cutAudio, speedAudio, extractCover, mediaDuration, renderScreenScene, silences, synthWhoosh, toPng, type ComposeScene } from "./compose";
 import { notify } from "../notifications";
-import { describeMedia, mediaView } from "./media-insight";
+import { brandLook, describeMedia, mediaView } from "./media-insight";
 import { hasDigits, westernDigits } from "./digits";
 import { submitForApproval } from "./workflow";
 
@@ -716,6 +716,7 @@ export async function composeReelJob(p: JobPayloads["reel.compose"]) {
     }
     const site = b.business.website ? b.business.website.replace(/^https?:\/\//, "").replace(/\/$/, "") : undefined;
     const scenes: ComposeScene[] = [];
+    let look: Awaited<ReturnType<typeof brandLook>> | undefined;
     for (const [i, s] of plan.entries()) {
       const clip = await owned(p.clips[String(i)]);
       const media = clip ?? (await owned(s.mediaId));
@@ -733,7 +734,8 @@ export async function composeReelJob(p: JobPayloads["reel.compose"]) {
             await writeFile(path, bytes);
           } else if (view && view !== "photo") {
             // A real screenshot → designed product shot (device on the brand backdrop, headline above, motion).
-            const shot = await renderScreenScene({ image: bytes, view, headline: s.headline || b.business.name, ...brandSurface(b.profile?.brandColors ?? []), rtl: b.locale !== "en", dir: workDir, key: `scene-${i}` });
+            look ??= await brandLook(b.business.id).catch(() => null);
+            const shot = await renderScreenScene({ image: bytes, view, headline: s.headline || b.business.name, ...brandSurface(b.profile?.brandColors ?? []), rtl: b.locale !== "en", dir: workDir, key: `scene-${i}`, look });
             path = shot.base;
             layers = shot.layers;
           } else await writeFile(path, await toPng(bytes));

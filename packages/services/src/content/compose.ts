@@ -348,11 +348,17 @@ export async function extractCover(videoPath: string, outPath: string, atSec = 1
  * (mobile) or browser window (desktop) — or, for an already designed graphic, floating with a soft shadow.
  * Returns the static backdrop and the layers that animate in.
  */
-export async function renderScreenScene(opts: { image: Uint8Array; view: "mobile_screen" | "desktop_screen" | "mockup"; headline: string; accent: string; surface: string; ink: string; rtl: boolean; dir: string; key: string }): Promise<{ base: string; layers: ComposeLayer[] }> {
+/** The backdrop of the owner's own ad (sampled from their video): page colour and two soft corner shapes. */
+export interface ScreenLook { base: string; glowTop: string; glowBottom: string }
+
+export async function renderScreenScene(opts: { image: Uint8Array; view: "mobile_screen" | "desktop_screen" | "mockup"; headline: string; accent: string; surface: string; ink: string; rtl: boolean; dir: string; key: string; look?: ScreenLook | null }): Promise<{ base: string; layers: ComposeLayer[] }> {
   const { accent, ink } = opts;
   const base = join(opts.dir, `${opts.key}-base.png`);
-  // Clean, light: a plain white page; the device and the type carry the design.
-  const backdrop = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#ffffff"/></svg>`;
+  // The owner's own ad look when we have it (their page colour + two soft corner shapes), else a plain white page.
+  const lk = opts.look;
+  const backdrop = lk
+    ? `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="${lk.base}"/><circle cx="${W * 0.86}" cy="${H * 0.04}" r="${W * 0.52}" fill="${lk.glowTop}"/><circle cx="${W * 0.04}" cy="${H * 1.0}" r="${W * 0.46}" fill="${lk.glowBottom}"/></svg>`
+    : `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#ffffff"/></svg>`;
   await writeFile(base, await sharp(Buffer.from(backdrop)).png().toBuffer());
 
   // Headline layer.
@@ -383,11 +389,23 @@ export async function renderScreenScene(opts: { image: Uint8Array; view: "mobile
     const bezel = 16;
     const ih = Math.min(1120, maxH - bezel * 2);
     const iw = Math.round(ih / 2.05);
+    // A real phone: a status bar (time, signal, battery) with the Dynamic Island on top, the screenshot below it.
+    const bar = Math.round(iw * 0.13);
+    const ch = ih - bar;
     const fitted = await src.resize({ width: iw }).png().toBuffer();
-    const fh = (await sharp(fitted).metadata()).height ?? ih;
-    const screen = fh >= ih
-      ? await sharp(fitted).extract({ left: 0, top: 0, width: iw, height: ih }).png().toBuffer()
-      : await sharp({ create: { width: iw, height: ih, channels: 4, background: "#ffffff" } }).composite([{ input: fitted, left: 0, top: Math.round(Math.min(90, (ih - fh) / 2)) }]).png().toBuffer();
+    const fh = (await sharp(fitted).metadata()).height ?? ch;
+    const content = fh >= ch
+      ? await sharp(fitted).extract({ left: 0, top: 0, width: iw, height: ch }).png().toBuffer()
+      : await sharp({ create: { width: iw, height: ch, channels: 4, background: "#ffffff" } }).composite([{ input: fitted, left: 0, top: Math.round(Math.min(90, (ch - fh) / 2)) }]).png().toBuffer();
+    const islandW = Math.round(iw * 0.3);
+    const status = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${iw}" height="${bar}"><rect width="${iw}" height="${bar}" fill="#ffffff"/>
+      <rect x="${(iw - islandW) / 2}" y="${Math.round(bar * 0.22)}" width="${islandW}" height="${Math.round(bar * 0.5)}" rx="${Math.round(bar * 0.25)}" fill="#0b0b0f"/>
+      <text x="${Math.round(iw * 0.13)}" y="${Math.round(bar * 0.62)}" font-family="${FONT}" font-size="${Math.round(bar * 0.36)}" font-weight="700" fill="#111318" text-anchor="middle">9:41</text>
+      <g fill="#111318" transform="translate(${Math.round(iw * 0.76)} ${Math.round(bar * 0.36)})"><rect x="0" y="9" width="4" height="6" rx="1"/><rect x="6" y="6" width="4" height="9" rx="1"/><rect x="12" y="3" width="4" height="12" rx="1"/><rect x="26" y="2" width="26" height="13" rx="4" fill="none" stroke="#111318" stroke-width="2"/><rect x="29" y="5" width="18" height="7" rx="2"/></g></svg>`);
+    const screen = await sharp({ create: { width: iw, height: ih, channels: 4, background: "#ffffff" } })
+      .composite([{ input: await sharp(status).png().toBuffer(), left: 0, top: 0 }, { input: content, left: 0, top: bar }])
+      .png()
+      .toBuffer();
     shot = await sharp(screen).composite([{ input: roundMask(iw, ih, 48), blend: "dest-in" }]).png().toBuffer();
     const w = iw + bezel * 2;
     const h = ih + bezel * 2;

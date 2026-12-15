@@ -68,3 +68,65 @@ export async function describeMedia(businessId: string, files: MediaFile[], agen
     log.warn("media.describe.failed", { businessId, error: (err as Error).message });
   }
 }
+
+/**
+ * The owner's own ad look: the page colour and the two soft corner shapes of the newest video they uploaded
+ * (sampled once from one frame, remembered as a "look:" tag). Screen scenes then sit on the same backdrop as
+ * their own ads. Only light, calm backdrops are used; anything else (footage, dark frames) → null.
+ */
+export async function brandLook(businessId: string): Promise<{ base: string; glowTop: string; glowBottom: string } | null> {
+  const videos = await prisma.mediaFile.findMany({
+    where: { businessId, kind: "VIDEO", deletedAt: null, source: { not: "GENERATED" } },
+    orderBy: { createdAt: "desc" },
+    take: 3,
+  });
+  for (const v of videos) {
+    const tag = v.tags.find((t) => t.startsWith("look:"));
+    if (tag) {
+      if (tag === "look:none") continue;
+      const [base, glowTop, glowBottom] = tag.slice(5).split(",");
+      if (base && glowTop && glowBottom) return { base, glowTop, glowBottom };
+      continue;
+    }
+    const look = await sampleLook(v).catch((err) => {
+      log.warn("media.look.failed", { mediaId: v.id, error: (err as Error).message });
+      return null;
+    });
+    await prisma.mediaFile.update({ where: { id: v.id }, data: { tags: { push: look ? `look:${look.base},${look.glowTop},${look.glowBottom}` : "look:none" } } });
+    if (look) return look;
+  }
+  return null;
+}
+
+async function sampleLook(v: MediaFile): Promise<{ base: string; glowTop: string; glowBottom: string } | null> {
+  const { execFile } = await import("node:child_process");
+  const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "mm-look-"));
+  try {
+    const path = join(dir, "v.mp4");
+    await writeFile(path, await readMediaBytes(v));
+    const W = 108;
+    const H = 192;
+    const raw = await new Promise<Buffer>((resolve, reject) =>
+      execFile("ffmpeg", ["-v", "error", "-ss", "3", "-i", path, "-frames:v", "1", "-vf", `scale=${W}:${H}`, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { encoding: "buffer", maxBuffer: 1 << 22, timeout: 60_000 }, (err, out) => (err ? reject(err) : resolve(out))),
+    );
+    const at = (fx: number, fy: number) => {
+      const i = (Math.floor(fy * (H - 1)) * W + Math.floor(fx * (W - 1))) * 3;
+      return [raw[i]!, raw[i + 1]!, raw[i + 2]!] as const;
+    };
+    const hex = (c: readonly number[]) => `#${c.map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+    const base = at(0.03, 0.4);
+    const top = at(0.97, 0.03);
+    const bottom = at(0.03, 0.97);
+    const light = (c: readonly number[]) => Math.min(...c) >= 190;
+    // A same-colour edge (left and right middle agree) means a designed backdrop, not footage.
+    const right = at(0.97, 0.55);
+    const steady = Math.max(...base.map((n, k) => Math.abs(n - right[k]!))) <= 10;
+    if (!light(base) || !light(top) || !light(bottom) || !steady) return null;
+    return { base: hex(base), glowTop: hex(top), glowBottom: hex(bottom) };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
