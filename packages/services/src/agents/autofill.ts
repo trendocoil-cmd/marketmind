@@ -54,7 +54,7 @@ export const AutofillSchema = z.object({
 });
 export type AutofillResult = z.infer<typeof AutofillSchema>;
 
-const MAX_RUNS_PER_DAY = 4;
+const MAX_RUNS_PER_DAY = 6;
 
 /**
  * Queue an auto-fill run (rate-limited per business: it calls web search and a large model).
@@ -66,7 +66,8 @@ export async function startBrandAutofill(businessId: string, opts: { replace?: b
   const recent = await prisma.agentRun.findMany({ where: { businessId, agent: "BRAND_MANAGER", createdAt: { gte: since } }, select: { status: true, input: true } });
   const mine = recent.filter((r) => (r.input as { kind?: string } | null)?.kind === "autofill");
   if (mine.some((r) => r.status === "QUEUED" || r.status === "RUNNING")) throw new AppError("CONFLICT", "Auto-fill is already running");
-  if (mine.length >= MAX_RUNS_PER_DAY) throw new AppError("RATE_LIMITED", "Auto-fill limit reached for today");
+  // Failed runs don't count: the owner shouldn't lose a try to our error.
+  if (mine.filter((r) => r.status !== "FAILED").length >= MAX_RUNS_PER_DAY) throw new AppError("RATE_LIMITED", "Auto-fill limit reached for today", { userMessageKey: "errors.AUTOFILL_LIMIT" });
   const replace = Boolean(opts.replace);
   const run = await createAgentRun(businessId, "BRAND_MANAGER", { kind: "autofill", replace });
   await dispatch("brand.autofill", { businessId, agentRunId: run.id, replace }, { priority: 1 });

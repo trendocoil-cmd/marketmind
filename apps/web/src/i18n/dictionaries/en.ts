@@ -86,6 +86,7 @@ const en: Dictionary = {
     DESCRIPTION_SHORT: "Write at least one sentence about the business (20+ characters).",
     PRODUCTS_REQUIRED: "Add at least one product or service.",
     RATE_LIMITED: "Too many attempts. Please try again in a minute.",
+    AUTOFILL_LIMIT: "You've reached today's auto-fill limit. Try again tomorrow, or edit the fields yourself.",
     CONFLICT: "This action isn't possible right now.",
     CONFIRM_MISMATCH: "The confirmation text doesn't match.",
     INVALID_STATUS: "This action isn't available at this stage of the content.",
