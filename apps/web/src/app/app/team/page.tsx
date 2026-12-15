@@ -31,14 +31,30 @@ export default async function TeamPage({ searchParams }: PageProps<"/app/team">)
   const t = await getMessages("app", locale);
   const b = ctx.business;
   const month = currentMonth(b.timezone);
-  const [runs, counts, ent, rawStrategy, rawProfile, activeRun] = await Promise.all([
+  const [agentRuns, agentCounts, ent, rawStrategy, rawProfile, activeRun, images, imageCount, pubs, pubCount] = await Promise.all([
     prisma.agentRun.findMany({ where: { businessId: b.id }, orderBy: { createdAt: "desc" }, distinct: ["agent"], select: { agent: true, status: true, createdAt: true, progressMsg: true } }),
     prisma.agentRun.groupBy({ by: ["agent"], where: { businessId: b.id }, _count: true }),
     getEntitlements(b.id),
     prisma.marketingStrategy.findFirst({ where: { businessId: b.id, isActive: true }, orderBy: [{ month: "desc" }, { createdAt: "desc" }] }),
     prisma.businessProfile.findUnique({ where: { businessId: b.id }, select: { aiSummary: true, aiInsights: true, lastResearchedAt: true, instagramAudit: true, instagramAuditAt: true, competitorReport: true, competitorsAt: true } }),
     typeof sp.run === "string" ? prisma.agentRun.findFirst({ where: { id: sp.run, businessId: b.id, status: { in: ["QUEUED", "RUNNING"] } }, select: { id: true } }) : null,
+    // The designer and the social manager work inside other agents' runs (images are made in the post's run,
+    // publishing is a job, not a run), so their activity comes from image usage and publications.
+    prisma.aIUsage.findFirst({ where: { businessId: b.id, agent: "IMAGE_CREATOR" }, orderBy: { createdAt: "desc" }, select: { createdAt: true, success: true } }),
+    prisma.aIUsage.count({ where: { businessId: b.id, agent: "IMAGE_CREATOR" } }),
+    prisma.publication.findFirst({ where: { contentItem: { businessId: b.id } }, orderBy: { updatedAt: "desc" }, select: { updatedAt: true, status: true } }),
+    prisma.publication.count({ where: { contentItem: { businessId: b.id } } }),
   ]);
+  const runs = [...agentRuns];
+  const counts = [...agentCounts];
+  if (images && !runs.some((r) => r.agent === "IMAGE_CREATOR")) {
+    runs.push({ agent: "IMAGE_CREATOR", status: images.success ? "SUCCEEDED" : "FAILED", createdAt: images.createdAt, progressMsg: null });
+    counts.push({ agent: "IMAGE_CREATOR", _count: imageCount } as (typeof counts)[number]);
+  }
+  if (pubs && !runs.some((r) => r.agent === "SOCIAL_MEDIA_MANAGER")) {
+    runs.push({ agent: "SOCIAL_MEDIA_MANAGER", status: pubs.status, createdAt: pubs.updatedAt, progressMsg: null });
+    counts.push({ agent: "SOCIAL_MEDIA_MANAGER", _count: pubCount } as (typeof counts)[number]);
+  }
   // The agents write in the content language; the owner reads the plan and research in the interface language.
   const [strategyText, research, auditText, compText, igConn] = await Promise.all([
     rawStrategy ? localize(b.id, strategyView(rawStrategy), locale) : null,
