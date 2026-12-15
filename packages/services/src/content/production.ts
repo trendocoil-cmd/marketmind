@@ -267,6 +267,8 @@ async function reelPool(businessId: string, seed: Awaited<ReturnType<typeof late
   return { images, videos, catalog };
 }
 
+const MAX_AI_CLIPS = 3;
+
 /** Voiceover per scene (sets each scene's real length) + which owner media each scene uses. */
 async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, targetSec: number, videos: MediaFile[], images: MediaFile[], agentRunId?: string): Promise<RenderScene[]> {
   const durations = planDurations(script, targetSec);
@@ -280,6 +282,8 @@ async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, 
   for (const [i, s] of script.scenes.entries()) {
     const scene: RenderScene = { source: s.source, durationSec: durations[i]!, subtitle: spokenText(s.voiceover), headline: s.overlay };
     if (s.source === "presenter" && !presenterOn) scene.source = "ai_video";
+    // AI footage is the costly part: at most 3 clips per Reel; past that a scene shows an unused owner picture.
+    if (scene.source === "ai_video" && out.filter((x) => x.source === "ai_video").length >= MAX_AI_CLIPS && images.some((m) => !used.has(m.id))) scene.source = "uploaded_image";
     // Plain text slides are only for the end card: a middle "card" shows a real screen not used yet, else footage.
     const isLast = i === script.scenes.length - 1 && script.scenes.length > 1;
     if (scene.source === "card" && !isLast) {

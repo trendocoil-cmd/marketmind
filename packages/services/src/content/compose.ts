@@ -334,7 +334,8 @@ export async function renderScreenScene(opts: { image: Uint8Array; view: "mobile
 
   // Device layer.
   const top = lines.length > 1 ? 560 : 460;
-  const maxH = 1780 - top;
+  // The device ends above the subtitle band (≈ y 1400) so captions never cover the screen.
+  const maxH = 1380 - top;
   const src = sharp(Buffer.from(opts.image), { limitInputPixels: 80_000_000 }).rotate();
   const meta = await src.metadata();
   const ratio = (meta.height ?? 1) / (meta.width ?? 1);
