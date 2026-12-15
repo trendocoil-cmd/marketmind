@@ -75,6 +75,7 @@ export const RevisionSchema = z.object({
   textOverlay: z.string(),
   visualPrompt: z.string(),
   regenerateVisual: z.boolean().describe("true only if the request asks to change the image/video"),
+  ownerMediaRef: z.string().describe("when the picture should show this business's own app/product/screens: the ref (e.g. img3) of the owner's file that really shows what the post is about; empty string otherwise"),
   changeSummary: z.string().describe("short summary, in the language of the owner's request, of what changed"),
   replyToOwner: z.string().describe("one friendly sentence to the owner, in the language the owner wrote the request in, saying exactly what changed"),
   scores: Score,
@@ -281,7 +282,7 @@ ${reelSceneRules(b)}`,
   return data;
 }
 
-export async function reviseContent(b: BrandBrain, item: ContentItem, current: ContentVersion, request: string, agentRunId?: string): Promise<Revision> {
+export async function reviseContent(b: BrandBrain, item: ContentItem, current: ContentVersion, request: string, agentRunId?: string, catalog = ""): Promise<Revision> {
   const { data } = await generateJson(
     { businessId: b.business.id, agent: "COPYWRITER", operation: "content.revise", agentRunId, credit: { op: "text.revision" } },
     {
@@ -291,7 +292,12 @@ ${JSON.stringify({ hook: current.hook, headline: current.headline, caption: curr
 
 Owner's request: "${request}"
 
-Apply the request. If it asks to change the picture/video/visual style set regenerateVisual=true and update visualPrompt.`,
+The owner's files (ref (kind): what it shows):
+${catalog || "(none)"}
+
+Apply the request. If it asks to change the picture/video/visual style set regenerateVisual=true and update visualPrompt.
+A picture of this business's own app, screens or product must be the owner's real file, never an AI drawing: set ownerMediaRef to the file whose description matches the post (it is then designed on the brand's own backdrop). If none matches, leave it empty and say so in replyToOwner.
+The design itself (background, layout, fonts) comes from the brand's own look and cannot be changed from here: never claim you changed it. Never mention file refs or technical terms in replyToOwner.`,
       schema: RevisionSchema,
       schemaName: "revision",
     },
@@ -311,6 +317,7 @@ Apply the request. If it asks to change the picture/video/visual style set regen
         textOverlay: current.textOverlay ?? "",
         visualPrompt: wantsVisual ? `${current.visualPrompt ?? ""} — alternative composition, fresh angle` : current.visualPrompt ?? "",
         regenerateVisual: wantsVisual,
+        ownerMediaRef: "",
         changeSummary: pick(b.locale, { he: `עודכן לפי הבקשה: "${request}"`, en: `Updated per request: "${request}"`, ar: `تم التحديث حسب الطلب: "${request}"` }),
         replyToOwner: pick(b.locale, { he: "עדכנתי! הנה הגרסה החדשה לאישורך 👇", en: "Done! Here's the new version for your approval 👇", ar: "تم! إليك النسخة الجديدة لموافقتك 👇" }),
         scores: { hook: 82, visual: 78, cta: 80, brandMatch: 88, potential: 76 },

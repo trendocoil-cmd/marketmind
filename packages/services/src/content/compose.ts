@@ -357,8 +357,10 @@ export async function extractCover(videoPath: string, outPath: string, atSec = 1
 /** The backdrop of the owner's own ad (sampled from their video): page colour and two soft corner shapes. */
 export interface ScreenLook { base: string; glowTop: string; glowBottom: string }
 
-export async function renderScreenScene(opts: { image: Uint8Array; view: "mobile_screen" | "desktop_screen" | "mockup"; headline: string; accent: string; surface: string; ink: string; rtl: boolean; dir: string; key: string; look?: ScreenLook | null }): Promise<{ base: string; layers: ComposeLayer[] }> {
+export async function renderScreenScene(opts: { image: Uint8Array; view: "mobile_screen" | "desktop_screen" | "mockup"; headline: string; accent: string; surface: string; ink: string; rtl: boolean; dir: string; key: string; look?: ScreenLook | null; height?: number; deviceBottom?: number }): Promise<{ base: string; layers: ComposeLayer[] }> {
   const { accent, ink } = opts;
+  // Canvas: a 9:16 Reel scene by default; a post passes its own height (no subtitles, so the device can go lower).
+  const H = opts.height ?? 1920;
   const base = join(opts.dir, `${opts.key}-base.png`);
   // The owner's own ad look when we have it (their page colour + two soft corner shapes), else a plain white page.
   const lk = opts.look;
@@ -380,7 +382,7 @@ export async function renderScreenScene(opts: { image: Uint8Array; view: "mobile
   // Device layer.
   const top = lines.length > 1 ? 420 : 340;
   // The device ends above the subtitle band (≈ y 1400) so captions never cover the screen.
-  const maxH = 1340 - top;
+  const maxH = (opts.deviceBottom ?? 1340) - top;
   const src = sharp(Buffer.from(opts.image), { limitInputPixels: 80_000_000 }).rotate();
   const meta = await src.metadata();
   const ratio = (meta.height ?? 1) / (meta.width ?? 1);
@@ -439,10 +441,24 @@ export async function renderScreenScene(opts: { image: Uint8Array; view: "mobile
     frame = { w: iw, h: ih, ix: 0, iy: 0, svg: "" };
   }
   const x = Math.round((W - frame.w) / 2);
+  // A post (no subtitles) centres the device in the space under the headline; a Reel scene keeps it high.
+  const y = opts.height ? top + Math.max(0, Math.round((maxH - frame.h) / 2)) : top;
   const shadow = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><defs><filter id="s" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="28"/></filter></defs>
-    <rect x="${x + 10}" y="${top + 34}" width="${frame.w - 20}" height="${frame.h}" rx="60" fill="#0f172a" opacity="0.16" filter="url(#s)"/>
-    <g transform="translate(${x},${top})">${frame.svg}</g></svg>`;
+    <rect x="${x + 10}" y="${y + 34}" width="${frame.w - 20}" height="${frame.h}" rx="60" fill="#0f172a" opacity="0.16" filter="url(#s)"/>
+    <g transform="translate(${x},${y})">${frame.svg}</g></svg>`;
   const dev = join(opts.dir, `${opts.key}-dev.png`);
-  await writeFile(dev, await sharp(Buffer.from(shadow)).composite([{ input: shot, left: x + frame.ix, top: top + frame.iy }]).png().toBuffer());
+  await writeFile(dev, await sharp(Buffer.from(shadow)).composite([{ input: shot, left: x + frame.ix, top: y + frame.iy }]).png().toBuffer());
   return { base, layers: [{ path: hl, delay: 0.05, rise: 40 }, { path: dev, delay: 0.25, rise: 260, drift: 24 }] };
+}
+
+/** A designed product post (one still image): the owner's real screenshot in its device on their ad backdrop. */
+export async function renderProductPost(opts: { image: Uint8Array; view: "mobile_screen" | "desktop_screen" | "mockup"; headline: string; accent: string; surface: string; ink: string; rtl: boolean; look?: ScreenLook | null; height: number }): Promise<Buffer> {
+  const dir = await mkdtemp(join(tmpdir(), "mm-post-"));
+  try {
+    const r = await renderScreenScene({ ...opts, dir, key: "post", deviceBottom: opts.height - 70 });
+    const layers = await Promise.all(r.layers.map(async (l) => ({ input: await readFile(l.path) })));
+    return await sharp(await readFile(r.base)).composite(layers).png().toBuffer();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }

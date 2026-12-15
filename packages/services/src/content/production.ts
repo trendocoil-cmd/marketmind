@@ -11,7 +11,7 @@ import { withAgentRun } from "../agents/run";
 import { assertCanCreate, creditCost, getCreditBalances, getEntitlements, refundCredits } from "../entitlements";
 import { dispatch } from "../jobs/dispatch";
 import { brandSurface, mediaUrl, readMediaBytes, renderBrandCard, saveGenerated, saveUpload } from "../media";
-import { composeReel, cutAudio, speedAudio, speedVideo, extractCover, mediaDuration, renderScreenScene, silences, synthWhoosh, toPng, type ComposeScene } from "./compose";
+import { composeReel, cutAudio, renderProductPost, speedAudio, speedVideo, extractCover, mediaDuration, renderScreenScene, silences, synthWhoosh, toPng, type ComposeScene } from "./compose";
 import { notify } from "../notifications";
 import { brandLook, describeMedia, mediaView } from "./media-insight";
 import { hasDigits, westernDigits } from "./digits";
@@ -76,6 +76,25 @@ async function createVisual(b: BrandBrain, item: ContentItem, copy: Pick<PostCop
   return saveGenerated(b.business.id, images[0]!, `ai-visual-${item.id}`, ["visual"]);
 }
 
+/** A post about the business's own product: their real screenshot designed in its device on their ad backdrop (local, no AI image). */
+async function designProductPost(b: BrandBrain, item: ContentItem, media: MediaFile, headline: string): Promise<MediaFile> {
+  const aspect = aspectFor(item.type);
+  const height = aspect === "4:5" ? 1350 : aspect === "9:16" ? 1920 : 1080;
+  const png = await renderProductPost({
+    image: await readMediaBytes(media),
+    view: (mediaView(media) as "mobile_screen" | "desktop_screen" | "mockup" | undefined) ?? "mockup",
+    headline: headline || b.business.name,
+    ...brandSurface(b.profile?.brandColors ?? []),
+    rtl: b.locale !== "en",
+    look: await brandLook(b.business.id).catch(() => null),
+    height,
+  });
+  return saveUpload({ businessId: b.business.id, fileName: `post-${item.id}.png`, declaredMime: "image/png", bytes: new Uint8Array(png), tags: ["ai", "visual", "designed"], source: "GENERATED" });
+}
+
+/** Owner screenshots/mockups (not photos) are designed into a post; photos are posted as they are. */
+const isScreen = (m: MediaFile) => ["mobile_screen", "desktop_screen", "mockup"].includes(mediaView(m) ?? "");
+
 function pickOwnerImage(media: Awaited<ReturnType<typeof brandMedia>>, item: ContentItem, seed: number): MediaFile | null {
   const pool = item.goal === "PROMOTE_PRODUCT" || item.goal === "OFFER" ? media.productImages : [...media.businessImages, ...media.productImages];
   return pool.length ? pool[seed % pool.length]! : null;
@@ -114,6 +133,7 @@ export async function generatePost(businessId: string, contentItemId: string, ag
           throw new AppError("VALIDATION", "This post needs the business's real photos or screenshots", { retryable: false, userMessageKey: "errors.NEEDS_OWNER_MEDIA" });
         }
         visual = ownerImage ?? real[pick % real.length]!;
+        if (isScreen(visual)) visual = await designProductPost(b, item, visual, copy.headline || copy.textOverlay);
       } else {
         // Prefer the owner's real product photo for product/offer posts; AI visual otherwise.
         visual = ownerImage && (item.goal === "PROMOTE_PRODUCT" || item.goal === "OFFER" || item.goal === "TESTIMONIAL") ? ownerImage : await createVisual(b, item, copy, agentRunId);
@@ -842,10 +862,16 @@ export async function reviseItem(p: { businessId: string; contentItemId: string;
   try {
     const b = await loadBrandBrain(p.businessId);
     if (item.type === "REEL") return await reviseReel(b, item, current, p);
-    const rev = await reviseContent(b, item, current, p.request);
+    const { images, catalog } = await reelPool(p.businessId, current);
+    const rev = await reviseContent(b, item, current, p.request, undefined, catalog);
     const regenerate = p.regenerateVisual || rev.regenerateVisual;
     let mediaLinks = current.media.map((m) => ({ mediaId: m.mediaId, role: m.role, position: m.position }));
-    if (regenerate) {
+    const ownerPick = images[Number(/^img(\d+)$/.exec(rev.ownerMediaRef?.trim() ?? "")?.[1]) - 1];
+    if (ownerPick) {
+      // The owner's real screen/photo, designed on their own backdrop: never an AI drawing of their product.
+      const visual = isScreen(ownerPick) ? await designProductPost(b, item, ownerPick, rev.headline || rev.textOverlay) : ownerPick;
+      mediaLinks = [{ mediaId: visual.id, role: "main", position: 0 }];
+    } else if (regenerate) {
       const visual = await createVisual(b, item, { visualPrompt: rev.visualPrompt, headline: rev.headline, textOverlay: rev.textOverlay });
       mediaLinks = [{ mediaId: visual.id, role: "main", position: 0 }];
     }
