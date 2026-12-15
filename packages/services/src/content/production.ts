@@ -440,7 +440,8 @@ async function startReelRender(b: BrandBrain, item: ContentItem, version: Conten
   await prisma.contentVersion.update({ where: { id: version.id }, data: { script: { ...(version.script as Prisma.JsonObject), render: plan as unknown as Prisma.InputJsonValue } } });
   await prisma.reel.update({
     where: { contentItemId: item.id },
-    data: { durationSec: Math.round(plan.reduce((a, s) => a + s.durationSec, 0)), hasVoiceover: plan.some((s) => s.voiceMediaId), hasPresenter: plan.some((s) => s.source === "presenter"), renderJobId: jobs.map((j) => j.jobId).join(",").slice(0, 500) || null },
+    // reel.durationSec stays the planned target (the next regeneration aims for it again); the real length is on the video file.
+    data: { hasVoiceover: plan.some((s) => s.voiceMediaId), hasPresenter: plan.some((s) => s.source === "presenter"), renderJobId: jobs.map((j) => j.jobId).join(",").slice(0, 500) || null },
   });
   if (jobs.length) {
     await dispatch("reel.render", { businessId, contentItemId: item.id, versionId: version.id, startedAt: Date.now(), jobs }, { delayMs: 8000 });
