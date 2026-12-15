@@ -13,11 +13,14 @@ const log = createLogger("social");
 
 let registered = false;
 
+/** SOCIAL_PROVIDER=mock (tests) uses the mock Instagram even when real Meta keys are configured. Never in production. */
+const forceMock = () => process.env.SOCIAL_PROVIDER === "mock" && process.env.NODE_ENV !== "production";
+
 /** Real Instagram when INSTAGRAM_APP_ID/SECRET (or META_APP_ID/SECRET) are set; the mock provider in development otherwise. */
 export function ensureSocialProviders() {
   if (registered) return;
   registered = true;
-  if (instagramProvider.isConfigured() || process.env.NODE_ENV === "production") registerSocialProvider(instagramProvider);
+  if (!forceMock() && (instagramProvider.isConfigured() || process.env.NODE_ENV === "production")) registerSocialProvider(instagramProvider);
   else registerSocialProvider(mockInstagram);
   registerSocialProvider(facebookProvider);
 }
@@ -29,7 +32,7 @@ export function socialProvider(platform: Platform) {
 
 export function isMockSocial(): boolean {
   ensureSocialProviders();
-  return !instagramProvider.isConfigured() && process.env.NODE_ENV !== "production";
+  return forceMock() || (!instagramProvider.isConfigured() && process.env.NODE_ENV !== "production");
 }
 
 export async function saveConnections(businessId: string, platform: Platform, accounts: ConnectedAccount[], userId: string) {

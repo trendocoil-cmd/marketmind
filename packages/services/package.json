@@ -8,7 +8,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test --import tsx --env-file=../../.env src/**/*.test.ts",
+    "test": "SOCIAL_PROVIDER=mock node --test --import tsx --env-file=../../.env src/**/*.test.ts",
     "demo:data": "tsx --env-file=../../.env scripts/demo-data.ts",
     "whatsapp:templates": "tsx --env-file=../../.env scripts/whatsapp-templates.ts"
   },
