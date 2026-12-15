@@ -11,6 +11,7 @@ import { assertCanCreate, creditCost, getEntitlements, refundCredits } from "../
 import { dispatch } from "../jobs/dispatch";
 import { mediaUrl, readMediaBytes, renderBrandCard, saveGenerated, saveUpload } from "../media";
 import { composeReel, extractCover, mediaDuration, toPng, type ComposeScene } from "./compose";
+import { notify } from "../notifications";
 import { submitForApproval } from "./workflow";
 
 /**
@@ -93,9 +94,21 @@ export async function generatePost(businessId: string, contentItemId: string, ag
       const copy = await writePostCopy(b, item, seed, agentRunId);
       await progress("Designing your visual...");
       const media = await brandMedia(businessId);
-      const ownerImage = pickOwnerImage(media, item, (await prisma.contentItem.count({ where: { businessId } })) + (seed?.number ?? 0));
-      // Prefer the owner's real product photo for product/offer posts; AI visual otherwise.
-      const visual = ownerImage && (item.goal === "PROMOTE_PRODUCT" || item.goal === "OFFER" || item.goal === "TESTIMONIAL") ? ownerImage : await createVisual(b, item, copy, agentRunId);
+      const pick = (await prisma.contentItem.count({ where: { businessId } })) + (seed?.number ?? 0);
+      const ownerImage = pickOwnerImage(media, item, pick);
+      let visual: MediaFile;
+      if (copy.needsRealMedia) {
+        // The post shows the business's own product/screens/place: only the owner's real media will do. Never fake it.
+        const real = [...media.productImages, ...media.businessImages];
+        if (!real.length) {
+          await askForRealMedia(b, item);
+          throw new AppError("VALIDATION", "This post needs the business's real photos or screenshots", { retryable: false, userMessageKey: "errors.NEEDS_OWNER_MEDIA" });
+        }
+        visual = ownerImage ?? real[pick % real.length]!;
+      } else {
+        // Prefer the owner's real product photo for product/offer posts; AI visual otherwise.
+        visual = ownerImage && (item.goal === "PROMOTE_PRODUCT" || item.goal === "OFFER" || item.goal === "TESTIMONIAL") ? ownerImage : await createVisual(b, item, copy, agentRunId);
+      }
       const version = await prisma.contentVersion.create({
         data: {
           contentItemId, number: await nextVersionNumber(contentItemId), hook: copy.hook, headline: copy.headline, caption: copy.caption, cta: copy.cta,
@@ -117,6 +130,20 @@ export async function generatePost(businessId: string, contentItemId: string, ag
       throw err;
     }
   }, (r) => r);
+}
+
+/** Tell the owner a planned post needs their real photos/screenshots (instead of an AI image that would be fake). */
+async function askForRealMedia(b: BrandBrain, item: ContentItem) {
+  const topic = item.title ?? item.topic ?? "";
+  await notify({
+    businessId: b.business.id, type: "SYSTEM", link: "/app/media",
+    data: { contentItemId: item.id, kind: "needs_real_media" },
+    localizedVars: {
+      he: { title: "צריך תמונות אמיתיות שלכם", body: `לפוסט "${topic}" צריך צילומי מסך או תמונות אמיתיות של העסק. העלו אותן לספריית המדיה (תמונות עסק / מוצר), וה-AI ישתמש בהן במקום להמציא.` },
+      en: { title: "Your real photos are needed", body: `The post "${topic}" needs real screenshots or photos of your business. Upload them to the media library (business / product images) and the AI will use them instead of making something up.` },
+      ar: { title: "محتاجين صور حقيقية إلكم", body: `المنشور "${topic}" محتاج سكرينشوتات أو صور حقيقية من مصلحتكم. نزّلوها بمكتبة الميديا (صور المصلحة / المنتج)، والذكاء الاصطناعي رح يستعملها بدل ما يخترع.` },
+    },
+  });
 }
 
 async function markFailed(contentItemId: string, err: unknown) {

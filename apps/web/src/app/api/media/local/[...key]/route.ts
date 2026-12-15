@@ -20,15 +20,26 @@ export async function GET(request: Request, { params }: RouteContext<"/api/media
     const bytes = await localStorage.get(key);
     const ext = key.split(".").pop()?.toLowerCase() ?? "";
     const download = url.searchParams.get("download");
-    return new Response(Buffer.from(bytes), {
-      headers: {
-        "Content-Type": TYPES[ext] ?? "application/octet-stream",
-        "Cache-Control": "private, max-age=3000",
-        "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-        ...(download ? { "Content-Disposition": `attachment; filename="${download.replace(/[^\w.\-]/g, "_")}"` } : {}),
-      },
-    });
+    const headers: Record<string, string> = {
+      "Content-Type": TYPES[ext] ?? "application/octet-stream",
+      "Cache-Control": "private, max-age=3000",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      "Accept-Ranges": "bytes",
+      ...(download ? { "Content-Disposition": `attachment; filename="${download.replace(/[^\w.\-]/g, "_")}"` } : {}),
+    };
+    // Byte ranges: Safari (and iOS) only play <video> when the server answers Range requests with 206.
+    const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get("range") ?? "");
+    if (range && (range[1] || range[2])) {
+      const size = bytes.length;
+      let start = range[1] ? Number(range[1]) : size - Number(range[2]);
+      let end = range[1] && range[2] ? Number(range[2]) : size - 1;
+      start = Math.max(0, start);
+      end = Math.min(end, size - 1);
+      if (start > end || start >= size) return new Response(null, { status: 416, headers: { ...headers, "Content-Range": `bytes */${size}` } });
+      return new Response(Buffer.from(bytes.subarray(start, end + 1)), { status: 206, headers: { ...headers, "Content-Range": `bytes ${start}-${end}/${size}`, "Content-Length": String(end - start + 1) } });
+    }
+    return new Response(Buffer.from(bytes), { headers: { ...headers, "Content-Length": String(bytes.length) } });
   } catch {
     return new Response("Not found", { status: 404 });
   }

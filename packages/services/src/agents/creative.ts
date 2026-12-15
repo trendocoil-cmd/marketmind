@@ -27,6 +27,7 @@ export const PostCopySchema = z.object({
   altText: z.string(),
   scores: Score,
   rationale: z.string().describe("one sentence: why this should work for this audience"),
+  needsRealMedia: z.boolean().describe("true when the visual must show this business's OWN real things: its app/software screens, its actual products, its place, its team or customers. An AI image of those would be fake."),
 });
 export type PostCopy = z.infer<typeof PostCopySchema>;
 
@@ -117,6 +118,7 @@ export function postCopyFixture(b: BrandBrain, item: Pick<ContentItem, "topic" |
     visualPrompt: `Bright, premium Instagram ${item.type === "STORY" ? "story" : "post"} photo for ${b.business.name}, a ${b.business.industry ?? "local"} business: ${topic}. ${product ? `Feature ${product}.` : ""} Natural light, clean composition, brand colors ${(b.profile?.brandColors ?? []).join(", ") || "purple and pink accents"}, ${b.profile?.visualStyle ?? "modern minimal"} style.`,
     altText: `${b.business.name}: ${topic}`,
     scores: { hook: r(70), visual: r(65), cta: r(72), brandMatch: r(80), potential: r(68) },
+    needsRealMedia: false,
     rationale: pick(b.locale, { he: "שילוב של ערך אמיתי, יחס אישי וקריאה ברורה לפעולה.", en: "Combines real value, a personal touch and a clear call to action.", ar: "يجمع بين قيمة حقيقية ولمسة شخصية ودعوة واضحة للتواصل." }),
   };
 }
@@ -165,7 +167,8 @@ export async function writePostCopy(b: BrandBrain, item: ContentItem, seed: Cont
       prompt: `Write an Instagram ${item.type === "CAROUSEL" ? "carousel post (caption + slide headlines in textOverlay separated by ' | ')" : item.type === "STORY" ? "story (very short text, interactive feel)" : "feed post"}.
 ${itemBrief(item, seed)}
 ${extraInstruction ? `Owner instruction: ${extraInstruction}` : ""}
-Score the result honestly 0-100 (hook strength, visual potential, CTA clarity, brand match, engagement potential).`,
+Score the result honestly 0-100 (hook strength, visual potential, CTA clarity, brand match, engagement potential).
+Visual honesty: never have the image model draw this business's own app/software screens, its real products, place, team or customers as if real; that would show customers something that doesn't exist. If the idea needs them, set needsRealMedia=true (the owner's real photos/screenshots will be used) and keep visualPrompt to a clean branded background. Otherwise needsRealMedia=false and visualPrompt may be an illustrative scene.`,
       schema: PostCopySchema,
       schemaName: "post_copy",
     },
