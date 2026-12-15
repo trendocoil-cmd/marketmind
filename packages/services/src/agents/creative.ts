@@ -38,7 +38,7 @@ export const ReelScriptSchema = z.object({
   scenes: z.array(
     z.object({
       visual: z.string().describe("what we see"),
-      source: z.enum(["uploaded_video", "uploaded_image", "ai_video", "presenter", "card"]).describe("card = a designed brand slide (brand colours, big text; the last one shows the real logo)"),
+      source: z.enum(["uploaded_video", "uploaded_image", "ai_video", "presenter", "card"]).describe("card = the final end card only (real logo + CTA)"),
       mediaRef: z.string().describe("for uploaded_image / uploaded_video: the ref of the owner's file to show (e.g. img3, vid1) — pick the one whose description fits this scene; empty string otherwise"),
       voiceover: z.string(),
       overlay: z.string().describe("on-screen text"),
@@ -206,8 +206,8 @@ Available owner media: ${uploads.videos} real videos, ${uploads.images} real pho
 ${uploads.catalog ? `The owner's files (ref (kind): what it shows):\n${uploads.catalog}\nScreens (mobile_screen/desktop_screen/mockup) are shown as a designed product shot: inside a phone/browser on the brand backdrop with the overlay as a bold headline above it — the strongest way to show the product. Use each file at most once, pick the one that matches what the voiceover says, and give it as mediaRef.` : ""}
 Scene sources:
 - "uploaded_video"/"uploaded_image": the owner's real media (only when it exists). The only way to show this business's own app/software screens, real products, place or team.
-- "ai_video": generated footage, only for generic people / places / moods (e.g. an empty waiting room, a busy hand on a phone). It can't show real screens, logos or readable text, and must never stand in for this business's own product or app.
-- "card": a designed brand slide with one short punchy headline (the overlay, max ~6 words). Use it for product features/benefits when there is no real media for them, for numbers/claims, and ALWAYS for the final scene (end card: the real logo + the CTA).
+- "ai_video": generated footage, only for people / places / moments (e.g. an empty treatment room, a therapist glancing at the clock). It can't show screens, logos or readable text, and must never stand in for this business's own product or app: describe phones from the back or face-down, never their screen. Keep each shot physically simple and natural (one action, real-world logic: a phone at the ear shows its back).
+- "card": ONLY the final scene (end card: the real logo + the CTA). Never use plain text slides anywhere else: every other scene shows something real — the owner's screens/photos for the product, "ai_video" for people and moments.
 - "presenter": only if the topic needs someone talking to camera.
 Write like a senior motion designer: a strong visual hook, one idea per scene, varied shots, overlays short and readable, every scene earning its place.
 Voiceover: ${spokenDialect(b)}, the same dialect in every scene. It is one person talking naturally to a friend, warm and sensitive, not an ad being read: short spoken phrases, natural rhythm, a real reaction here and there; no slogans, no announcer tone. You may add at most two ElevenLabs delivery tags in square brackets where they help (e.g. [warmly], [softly], [light laugh]); they are spoken as delivery, never shown.

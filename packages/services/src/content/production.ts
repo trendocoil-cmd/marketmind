@@ -1,9 +1,10 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { z } from "zod";
 import { join } from "node:path";
 import { AppError, assertTransition, canTransition, createLogger, resolveSpeaker, type ContentStatus, type JobPayloads, type ReelSceneJob } from "@marketmind/core";
 import { prisma, type ContentItem, type ContentVersion, type MediaFile, type Prisma } from "@marketmind/db";
-import { generateAudioAsset, generateImages, hasRealProvider, pollPresenter, pollVideo, submitPresenter, submitVideo, synthesizeVoice } from "../ai/runtime";
+import { generateAudioAsset, generateImages, generateJson, hasRealProvider, pollPresenter, pollVideo, submitPresenter, submitVideo, synthesizeVoice } from "../ai/runtime";
 import { assertBrandReady, loadBrandBrain, spokenDialect, type BrandBrain } from "../agents/brand";
 import { aspectFor, reviseContent, writePostCopy, writeReelScript, type PostCopy, type ReelScript } from "../agents/creative";
 import { withAgentRun } from "../agents/run";
@@ -266,6 +267,12 @@ async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, 
   for (const [i, s] of script.scenes.entries()) {
     const scene: RenderScene = { source: s.source, durationSec: durations[i]!, subtitle: spokenText(s.voiceover), headline: s.overlay };
     if (s.source === "presenter" && !presenterOn) scene.source = "ai_video";
+    // Plain text slides are only for the end card: a middle "card" shows a real screen not used yet, else footage.
+    const isLast = i === script.scenes.length - 1 && script.scenes.length > 1;
+    if (scene.source === "card" && !isLast) {
+      const unused = images.filter((m) => !used.has(m.id));
+      scene.source = unused.length ? "uploaded_image" : "ai_video";
+    }
     // The writer names the file that fits the scene (imgN / vidN); otherwise the next one not used yet.
     const ref = /^(img|vid)(\d+)$/.exec((s.mediaRef ?? "").trim());
     const named = ref ? (ref[1] === "img" ? images : videos)[Number(ref[2]) - 1] : undefined;
@@ -395,6 +402,7 @@ async function startReelRender(b: BrandBrain, item: ContentItem, version: Conten
   const videoOn = await hasRealProvider("VIDEO");
   const tier = (await getEntitlements(businessId)).planKey ?? undefined;
   const jobs: ReelSceneJob[] = [];
+  const photos = images.filter((m) => (mediaView(m) ?? "photo") === "photo");
   let im = 0;
   for (const [i, scene] of plan.entries()) {
     const ctx = { businessId, agent: "REEL_CREATOR" as const, agentRunId };
@@ -408,7 +416,8 @@ async function startReelRender(b: BrandBrain, item: ContentItem, version: Conten
       }
       if (scene.source !== "ai_video") continue;
       // Start frame: the owner's real photo when there is one, so the AI animates *their* product / place.
-      const frame = images.length ? images[im++ % images.length]! : null;
+      // Only a real camera photo can be a start frame: an animated screenshot turns into fake hands holding fake phones.
+      const frame = photos.length ? photos[im++ % photos.length]! : null;
       if (!videoOn) {
         // Demo / dev: no video vendor → the owner's photo (slow push-in) or a branded card.
         if (frame) Object.assign(scene, { source: "uploaded_image", mediaId: frame.id });
@@ -420,7 +429,7 @@ async function startReelRender(b: BrandBrain, item: ContentItem, version: Conten
         { ...ctx, operation: "reel.video", credit: { op: "video.second", units: seconds } },
         {
           mode: frame ? "image-to-video" : "text-to-video",
-          prompt: `${script.scenes[i]!.visual}. Vertical 9:16 shot for an Instagram Reel by ${b.business.name}. People and places look like ${b.business.city ? `${b.business.city} and its surroundings` : "the business's own city"}: real, local, authentic, not stock footage. Cinema camera look, natural light, shallow depth of field, one smooth motivated camera move, natural expressions. No text, captions, logos or readable screens in frame.`,
+          prompt: clipPrompt(b, script.scenes[i]!.visual),
           imageUrl: frame ? await mediaUrl(frame, 6 * 3600) : undefined,
           imageData: frame ? { data: await readMediaBytes(frame), mimeType: frame.mimeType } : undefined,
           durationSec: seconds,
@@ -453,6 +462,51 @@ async function startReelRender(b: BrandBrain, item: ContentItem, version: Conten
 
 const RENDER_TIMEOUT_MS = 30 * 60_000;
 
+/** The generated-footage brief: the scene, the local look, and the physical-realism rules. */
+function clipPrompt(b: BrandBrain, visual: string, avoid?: string): string {
+  return `${visual}. Vertical 9:16 shot for an Instagram Reel by ${b.business.name}. People and places look like ${b.business.city ? `${b.business.city} and its surroundings` : "the business's own city"}: real, local, authentic, not stock footage. Cinema camera look, natural light, shallow depth of field, one smooth motivated camera move, natural expressions. Physically correct and simple: natural hands and anatomy, objects used the way people really use them (a phone held to the ear shows its back to the camera; phone and computer screens are never visible or face away). No text, captions, logos or screens in frame.${avoid ? ` Avoid exactly this mistake from a previous take: ${avoid}.` : ""}`;
+}
+
+const ClipReviewSchema = z.object({ ok: z.boolean(), problem: z.string().describe("empty when ok; otherwise the visible mistake in a few words") });
+
+/**
+ * Quality control on a generated clip, like an editor checking the rushes: three frames are checked for what
+ * gives AI footage away (visible/fake screens or text, wrong hands or anatomy, objects used impossibly).
+ * Best effort: when the check itself fails, the clip is accepted.
+ */
+async function reviewClip(businessId: string, clip: MediaFile, visual: string): Promise<{ ok: boolean; problem: string }> {
+  try {
+    const bytes = await readMediaBytes(clip);
+    const frames = await withTempFile(bytes, ".mp4", async (path) => {
+      const len = (await mediaDuration(path)) ?? 4;
+      const out: { data: Uint8Array; mimeType: string }[] = [];
+      for (const at of [0.2, 0.5, 0.85]) {
+        const jpg = `${path}-${at}.jpg`;
+        await extractCover(path, jpg, Math.max(0, len * at));
+        out.push({ data: new Uint8Array(await readFile(jpg)), mimeType: "image/jpeg" });
+      }
+      return out;
+    });
+    const { data } = await generateJson(
+      { businessId, agent: "REEL_CREATOR", operation: "reel.review" },
+      {
+        system: "You are a strict video editor checking AI-generated footage before it goes into a brand's Instagram Reel.",
+        prompt: `Three frames from one clip. Intended shot: "${visual}". Reject (ok=false) only for a clearly visible mistake a viewer would notice: a phone/computer screen facing the camera or showing content while held to the ear, readable or garbled text or logos, deformed hands/fingers/faces, objects used in a physically impossible way, or a shot that clearly does not match the intended one. Otherwise ok=true.`,
+        schema: ClipReviewSchema,
+        schemaName: "clip_review",
+        images: frames,
+        effort: "low",
+        maxTokens: 800,
+      },
+      () => ({ ok: true, problem: "" }),
+    );
+    return data;
+  } catch (err) {
+    log.warn("reel.clip.review_failed", { error: (err as Error).message });
+    return { ok: true, problem: "" };
+  }
+}
+
 /** reel.render job: polls each unfinished clip once; re-enqueues itself until every clip is ready (or failed). */
 export async function pollReelRender(p: JobPayloads["reel.render"]) {
   const jobs = p.jobs.map((j) => ({ ...j }));
@@ -461,7 +515,26 @@ export async function pollReelRender(p: JobPayloads["reel.render"]) {
     try {
       const status = j.kind === "PRESENTER" ? await pollPresenter(j.providerKey, j.jobId) : await pollVideo(j.providerKey, j.jobId);
       if (status.state === "succeeded" && status.result) {
-        j.mediaId = (await saveGenerated(p.businessId, status.result, `reel-${p.contentItemId}-scene-${j.scene}`, ["reel", "clip"])).id;
+        const clip = await saveGenerated(p.businessId, status.result, `reel-${p.contentItemId}-scene-${j.scene}`, ["reel", "clip"]);
+        const visual = (await sceneVisual(p.versionId, j.scene)) ?? "";
+        const review = j.kind === "VIDEO" && !j.retried ? await reviewClip(p.businessId, clip, visual) : { ok: true, problem: "" };
+        if (!review.ok) {
+          // One re-take with the mistake named; if that also fails review, the second take is used anyway.
+          log.warn("reel.clip.rejected", { contentItemId: p.contentItemId, scene: j.scene, problem: review.problem });
+          try {
+            const b = await loadBrandBrain(p.businessId);
+            const seconds = j.charged?.units ?? 5;
+            const job = await submitVideo(
+              { businessId: p.businessId, agent: "REEL_CREATOR", operation: "reel.video", credit: { op: "video.second", units: seconds } },
+              { mode: "text-to-video", prompt: clipPrompt(b, visual, review.problem), durationSec: seconds, aspectRatio: "9:16", tier: (await getEntitlements(p.businessId)).planKey ?? undefined },
+            );
+            Object.assign(j, { providerKey: job.providerKey, jobId: job.jobId, retried: true, charged: { op: "video.second", units: seconds } });
+            continue;
+          } catch (err) {
+            log.warn("reel.clip.retake_failed", { contentItemId: p.contentItemId, scene: j.scene, error: (err as Error).message });
+          }
+        }
+        j.mediaId = clip.id;
       } else if (status.state === "failed") {
         j.error = (status.error ?? "failed").slice(0, 300);
         log.warn("reel.clip.failed", { contentItemId: p.contentItemId, scene: j.scene, error: j.error });
@@ -540,6 +613,11 @@ async function reelSound(b: BrandBrain, p: JobPayloads["reel.compose"], workDir:
     log.warn("reel.sfx.failed", { contentItemId: p.contentItemId, error: (err as Error).message });
   }
   return out;
+}
+
+async function sceneVisual(versionId: string, scene: number): Promise<string | null> {
+  const v = await prisma.contentVersion.findUnique({ where: { id: versionId }, select: { script: true } });
+  return ((v?.script as { scenes?: { visual?: string }[] } | null)?.scenes?.[scene]?.visual) ?? null;
 }
 
 async function renderPlan(versionId: string): Promise<RenderScene[]> {

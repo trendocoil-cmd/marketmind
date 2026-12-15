@@ -24,6 +24,8 @@ export interface ReelSceneJob {
   error?: string;
   /** Credits taken at submit; refunded if the vendor fails this clip. */
   charged?: { op: "video.second" | "video.presenter"; units: number };
+  /** Already re-rendered once after failing the quality review. */
+  retried?: boolean;
 }
 
 export interface JobPayloads {
