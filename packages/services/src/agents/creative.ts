@@ -57,6 +57,10 @@ export const ReelScriptSchema = z.object({
 export type ReelScript = z.infer<typeof ReelScriptSchema>;
 
 export const ReelRevisionSchema = ReelScriptSchema.extend({
+  imageEdits: z.array(z.object({
+    mediaRef: z.string().describe("the owner's file to edit, e.g. img1"),
+    instruction: z.string().describe("precise English edit instruction for an image editor: exactly what to change in the picture (names, texts, services, prices, icons, people), with any new on-screen text written out exactly in the business content language; everything else stays as it is"),
+  })).describe("only when the owner asks to change what one of their own pictures/screenshots shows; empty otherwise"),
   changeSummary: z.string().describe("short summary of what changed, in the language of the owner's request"),
   replyToOwner: z.string().describe("one friendly sentence to the owner, in the language of the owner's request, saying exactly what was changed (never claim a change that is not in the script)"),
 });
@@ -265,12 +269,13 @@ ${catalog || "(none)"}
 
 Owner's request: "${request}"
 
-Return the whole Reel with the request applied. Scenes the request does not touch must stay byte-for-byte identical (same source, mediaRef, visual, voiceover, overlay, durationSec) so their footage can be reused. When the owner says a screen/photo is wrong, pick the file from the list whose description really matches (by mediaRef); if none matches, say so in replyToOwner instead of pretending.
+Return the whole Reel with the request applied. Scenes the request does not touch must stay byte-for-byte identical (same source, mediaRef, visual, voiceover, overlay, durationSec) so their footage can be reused. When the owner says a screen/photo is wrong, pick the file from the list whose description really matches (by mediaRef).
+When the owner asks to adapt or change what one of their own pictures shows (e.g. turn a barbershop booking page into a nail salon's, change a name, service or price), you CAN edit it: keep that scene on the same mediaRef and add an imageEdits entry for that file. Never drop the owner's screen for AI footage because it shows the wrong thing: edit it instead. replyToOwner must say exactly what will be edited.
 ${reelSceneRules(b)}`,
       schema: ReelRevisionSchema,
       schemaName: "reel_revision",
     },
-    () => ({ ...reelFixture(b, item, current, false, script.durationSec ?? 30), changeSummary: request, replyToOwner: "OK" }),
+    () => ({ ...reelFixture(b, item, current, false, script.durationSec ?? 30), imageEdits: [], changeSummary: request, replyToOwner: "OK" }),
   );
   return data;
 }

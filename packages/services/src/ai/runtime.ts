@@ -6,6 +6,7 @@ import {
   type ChatMessage,
   type CreditOperation,
   type ImageRequest,
+  type ImageEditRequest,
   type ProviderByKind,
   type UsageReport,
   type VideoRequest,
@@ -175,6 +176,15 @@ export async function generateJson<S extends z.ZodType>(
 
 export async function generateImages(ctx: AICallContext, req: ImageRequest) {
   const { value, providerKey } = await run("IMAGE", { ...ctx, credit: ctx.credit ?? { op: "image.generate", units: req.count ?? 1 } }, 240_000, (p) => p.generate(req));
+  return { images: value.images, providerKey };
+}
+
+/** Edits a picture with the first image provider that can edit (keeps the layout, changes what the instruction says). */
+export async function editImage(ctx: AICallContext, req: ImageEditRequest) {
+  const { value, providerKey } = await run("IMAGE", { ...ctx, credit: ctx.credit ?? { op: "image.generate", units: 1 } }, 300_000, (p) => {
+    if (!p.edit) throw new AppError("AI_NO_PROVIDER", `Image provider ${p.key} cannot edit pictures`);
+    return p.edit(req);
+  });
   return { images: value.images, providerKey };
 }
 

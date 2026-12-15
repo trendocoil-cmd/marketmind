@@ -159,6 +159,28 @@ export function openAiImage(cfg: ProviderRuntimeConfig): ImageProvider {
         usage: { units: body.data.length, model },
       };
     },
+    async edit(req) {
+      if (!apiKey) throw new AppError("AI_NO_PROVIDER", "OpenAI image provider has no API key");
+      const form = new FormData();
+      form.append("model", model);
+      form.append("image[]", new Blob([req.image.data as BlobPart], { type: req.image.mimeType }), `source.${req.image.mimeType.includes("png") ? "png" : "jpg"}`);
+      form.append("prompt", `${req.instruction}\nEdit this exact picture: keep its layout, framing, style, fonts, colours and every element the instruction does not mention identical. Any text you change must be crisp, correctly spelled and in the same language and font as the original.`);
+      form.append("size", "auto");
+      form.append("quality", "high");
+      form.append("output_format", "png");
+      const res = await fetch("https://api.openai.com/v1/images/edits", {
+        method: "POST",
+        headers: { authorization: `Bearer ${apiKey}` },
+        body: form,
+        signal: req.signal ?? AbortSignal.timeout(240_000),
+      });
+      if (!res.ok) throw new AppError("AI_PROVIDER_ERROR", `OpenAI image edit ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      const body = (await res.json()) as { data: { b64_json?: string; url?: string }[] };
+      return {
+        images: body.data.map((d) => ({ data: d.b64_json ? new Uint8Array(Buffer.from(d.b64_json, "base64")) : undefined, url: d.url, mimeType: "image/png" })),
+        usage: { units: 1, model },
+      };
+    },
   };
 }
 

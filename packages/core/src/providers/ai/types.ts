@@ -82,8 +82,16 @@ export interface ImageResult {
   usage: UsageReport;
 }
 
+/** Edit an existing picture (e.g. the owner's screenshot): keep its layout, change only what the instruction says. */
+export interface ImageEditRequest {
+  image: { data: Uint8Array; mimeType: string };
+  instruction: string;
+  signal?: AbortSignal;
+}
+
 export interface ImageProvider extends ProviderMeta {
   generate(req: ImageRequest): Promise<ImageResult>;
+  edit?(req: ImageEditRequest): Promise<ImageResult>;
 }
 
 // ── Video (async: submit → poll) ─────────────────────
