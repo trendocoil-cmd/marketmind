@@ -207,6 +207,7 @@ export async function generateReel(businessId: string, contentItemId: string, ag
 async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, targetSec: number, videos: MediaFile[], images: MediaFile[], agentRunId?: string): Promise<RenderScene[]> {
   const durations = planDurations(script, targetSec);
   const voiceOn = await hasRealProvider("VOICE");
+  let voiceFailed = false;
   const presenterOn = await hasRealProvider("PRESENTER");
   const speaker = resolveSpeaker(b.business);
   let v = 0;
@@ -234,11 +235,15 @@ async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, 
         const len = await withTempFile(await readMediaBytes(file), ".mp3", (p) => mediaDuration(p));
         if (len) scene.durationSec = Math.min(SCENE_MAX + 3, Math.max(scene.durationSec, Math.round((len + 0.4) * 10) / 10));
       } catch (err) {
+        voiceFailed = true;
         log.warn("reel.voice.failed", { contentItemId: item.id, scene: i, error: (err as Error).message });
       }
     }
     out.push(scene);
   }
+  // A Reel narrated in some scenes and silent in others sounds broken: if any narration failed (e.g. out of
+  // credits), drop the narration everywhere so the Reel stays consistent (music + captions only).
+  if (voiceOn && voiceFailed) for (const sc of out) sc.voiceMediaId = undefined;
   return out;
 }
 
