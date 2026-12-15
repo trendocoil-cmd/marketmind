@@ -45,9 +45,11 @@ async function brandMedia(businessId: string) {
     orderBy: { createdAt: "desc" },
   });
   // Photos the owner uploaded straight to the media library (not filed as a brand asset) are real business photos too.
-  const filed = new Set(assets.map((a) => a.mediaId));
+  // Logos and app icons are not photos: never use them as a post visual or a Reel scene.
+  const biz = await prisma.business.findUnique({ where: { id: businessId }, select: { logoMediaId: true } });
+  const filed = new Set([...assets.map((a) => a.mediaId), ...(biz?.logoMediaId ? [biz.logoMediaId] : [])]);
   const library = (await prisma.mediaFile.findMany({ where: { businessId, kind: "IMAGE", source: "UPLOADED", deletedAt: null }, orderBy: { createdAt: "desc" }, take: 40 }))
-    .filter((m) => !filed.has(m.id) && !m.tags.includes("logo"));
+    .filter((m) => !filed.has(m.id) && !m.tags.some((t) => /logo|icon/i.test(t)) && !/logo|icon|favicon|לוגו|شعار/i.test(m.fileName ?? ""));
   return {
     productImages: assets.filter((a) => a.type === "PRODUCT_IMAGE").map((a) => a.media),
     businessImages: [...assets.filter((a) => a.type === "BUSINESS_IMAGE").map((a) => a.media), ...library],
