@@ -62,7 +62,7 @@ export const ReelRevisionSchema = ReelScriptSchema.extend({
     instruction: z.string().describe("precise English edit instruction for an image editor: exactly what to change in the picture (names, texts, services, prices, icons, people), with any new on-screen text written out exactly in the business content language; everything else stays as it is"),
   })).describe("only when the owner asks to change what one of their own pictures/screenshots shows; empty otherwise"),
   changeSummary: z.string().describe("short summary of what changed, in the language of the owner's request"),
-  replyToOwner: z.string().describe("one friendly sentence to the owner, in the language of the owner's request, saying exactly what was changed (never claim a change that is not in the script)"),
+  replyToOwner: z.string().describe("one friendly sentence to the owner, in the language of the owner's request, saying exactly what was changed (never claim a change that is not in the script). Plain words only: never mention file refs like img3 or vid1, field names or technical terms"),
 });
 export type ReelRevision = z.infer<typeof ReelRevisionSchema>;
 

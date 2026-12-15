@@ -354,9 +354,9 @@ async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, 
       log.warn("reel.voice.fallback", { contentItemId: item.id, from: speaker.voiceId, to: alt.id, error: (err as Error).message });
       return narrateOneTake(ctx, lines, { language: b.locale, voiceId: alt.id, gender: speaker.gender, style });
     });
-    // The planned length is a ceiling: a take that runs long is played up to 12% faster (still natural).
+    // The planned length is a ceiling: a take that runs long is played up to 15% faster (still natural).
     const total = cuts.reduce((sum, c, i) => sum + (c ? c.len : out[i]!.durationSec), 0);
-    const tempo = Math.min(1.12, total / targetSec);
+    const tempo = Math.min(1.15, total / targetSec);
     if (tempo > 1.01) {
       for (const c of cuts) if (c) { c.bytes = await speedAudio(c.bytes, tempo); c.len /= tempo; }
       log.info("reel.voice.tempo", { contentItemId: item.id, totalSec: Math.round(total * 10) / 10, tempo: Math.round(tempo * 100) / 100 });
