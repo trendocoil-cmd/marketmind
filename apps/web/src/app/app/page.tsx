@@ -105,7 +105,8 @@ export default async function HomePage() {
   if (!brandReady) status = { text: h.status.setup, tone: "you", cta: <Link href="/app/settings/brand" className={buttonVariants({ size: "sm" })}>{h.setupCta}</Link> };
   else if (waitingCount > 0) status = { text: waitingCount === 1 ? h.status.waitingOne : fmt(h.status.waiting, { count: waitingCount }), tone: "you", cta: <Link href={`/app/content/${waiting.find((i) => i.status === "WAITING_APPROVAL")!.id}`} className={buttonVariants({ size: "sm" })}>{h.reviewCta}</Link> };
   else if (preparing.length) status = { text: fmt(h.status.working, { title: preparing[0]!.title ?? preparing[0]!.topic ?? dict.contentType[preparing[0]!.type] }), tone: "busy" };
-  else if (!strategy) status = { text: h.status.noPlan, tone: "you", cta: canCreate ? <PlanMonthButton label={h.planCta} month={month} className={buttonVariants({ size: "sm" })} /> : undefined };
+  // No plan, or a plan that has nothing for the coming week (e.g. the business changed): offer to (re)build it.
+  else if (!strategy || week.length === 0) status = { text: strategy ? h.status.emptyWeek : h.status.noPlan, tone: "you", cta: canCreate ? <PlanMonthButton label={h.planCta} month={month} className={buttonVariants({ size: "sm" })} /> : undefined };
   else if (nextIdea) status = { text: fmt(h.status.next, { date: prepLabel(nextIdea) }), tone: "ok" };
   else status = { text: h.status.idle, tone: "ok" };
 
@@ -268,7 +269,10 @@ export default async function HomePage() {
               ))}
             </ol>
           ) : (
-            <p className="py-3 text-sm text-muted">{h.weekEmpty}</p>
+            <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <p className="text-sm text-muted">{h.weekEmpty}</p>
+              {canCreate && <PlanMonthButton label={h.planCta} month={month} className={buttonVariants({ variant: "secondary", size: "sm" })} />}
+            </div>
           )}
         </CardContent>
       </Card>
