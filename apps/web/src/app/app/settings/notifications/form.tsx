@@ -20,6 +20,7 @@ export function PrefsForm({ t, save, saved, types, on, hasPhone }: { t: Messages
           <thead>
             <tr className="text-xs text-muted">
               <th className="py-2 text-start font-medium" />
+              <th className="w-20 py-2 font-medium">{t.channels.PUSH}</th>
               <th className="w-20 py-2 font-medium">{t.channels.EMAIL}</th>
               <th className="w-20 py-2 font-medium">{t.channels.WHATSAPP}</th>
             </tr>
@@ -28,7 +29,7 @@ export function PrefsForm({ t, save, saved, types, on, hasPhone }: { t: Messages
             {types.map((type) => (
               <tr key={type}>
                 <td className="py-3">{t.types[type]}</td>
-                {(["EMAIL", "WHATSAPP"] as const).map((ch) => (
+                {(["PUSH", "EMAIL", "WHATSAPP"] as const).map((ch) => (
                   <td key={ch} className="py-3 text-center">
                     <input type="checkbox" name="on[]" value={`${type}:${ch}`} defaultChecked={on.includes(`${type}:${ch}`)} aria-label={`${t.types[type]} — ${t.channels[ch]}`} className="size-4 accent-[var(--brand)]" />
                   </td>

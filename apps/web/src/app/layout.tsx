@@ -4,6 +4,7 @@ import { brand } from "@marketmind/core";
 import { dirOf } from "@/i18n/config";
 import { getDictionary, getLocale } from "@/i18n/server";
 import { I18nProvider } from "@/i18n/client";
+import { RegisterServiceWorker } from "@/components/pwa/register-sw";
 import "./globals.css";
 
 // Rubik covers Hebrew, Arabic and Latin with one consistent look.
@@ -13,10 +14,13 @@ export const metadata: Metadata = {
   title: { default: `${brand.name} — Your AI Marketing Team`, template: `%s · ${brand.name}` },
   description: "AI that runs your business's social media marketing — from idea to published post.",
   metadataBase: new URL(brand.appUrl),
+  applicationName: brand.shortName,
+  // iPhone: opened from the home screen it runs full-screen like an app (and may receive notifications).
+  appleWebApp: { capable: true, title: brand.shortName, statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
-  themeColor: brand.colors.primary,
+  themeColor: "#ffffff",
   width: "device-width",
   initialScale: 1,
 };
@@ -35,6 +39,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <I18nProvider locale={locale} dict={dict}>
           {children}
         </I18nProvider>
+        <RegisterServiceWorker />
       </body>
     </html>
   );

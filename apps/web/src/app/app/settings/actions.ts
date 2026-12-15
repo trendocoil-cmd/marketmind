@@ -11,7 +11,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { LOCALE_COOKIE } from "@/i18n/config";
-import { formAction } from "@/lib/action";
+import { action, formAction } from "@/lib/action";
+import { removePushSubscription, savePushSubscription, sendPush } from "@marketmind/services/push";
 import { businessCtx, endSession, requireUser, sessionToken } from "@/lib/session";
 
 const bool = z.literal("on").optional().transform((v) => v === "on");
@@ -63,14 +64,14 @@ export const saveSpeakerAction = formAction(
 
 /** Checked boxes arrive as "TYPE:CHANNEL"; everything unchecked is stored as disabled. */
 export const saveNotificationPrefsAction = formAction(
-  z.object({ on: z.array(z.string().regex(/^[A-Z_]+:(EMAIL|WHATSAPP)$/)).max(60).optional(), types: z.string().max(1000) }),
+  z.object({ on: z.array(z.string().regex(/^[A-Z_]+:(EMAIL|WHATSAPP|PUSH)$/)).max(60).optional(), types: z.string().max(1000) }),
   async (d) => {
     const ctx = await businessCtx();
     const types = d.types.split(",").filter((t) => /^[A-Z_]+$/.test(t)) as NotificationType[];
     const on = new Set(d.on ?? []);
     await prisma.$transaction(
       types.flatMap((type) =>
-        (["EMAIL", "WHATSAPP"] as const).map((channel) =>
+        (["EMAIL", "WHATSAPP", "PUSH"] as const).map((channel) =>
           prisma.notificationPreference.upsert({
             where: { businessId_userId_type_channel: { businessId: ctx.business.id, userId: ctx.user.id, type, channel } },
             create: { businessId: ctx.business.id, userId: ctx.user.id, type, channel, enabled: on.has(`${type}:${channel}`) },
@@ -159,4 +160,25 @@ export const deleteAccountAction = formAction(z.object({ confirm: z.string().max
   await deleteAccount(s.user.id);
   await endSession();
   redirect("/?deleted=1");
+});
+
+// ── Phone / computer notifications (installed app) ──
+const pushSub = z.object({ endpoint: z.string().url().max(1000), keys: z.object({ p256dh: z.string().min(20).max(200), auth: z.string().min(8).max(100) }) });
+
+export const savePushAction = action(z.object({ sub: pushSub, ua: z.string().max(300).optional() }), async ({ sub, ua }) => {
+  const s = await requireUser();
+  await rateLimit("api", `push:${s.user.id}`);
+  await savePushSubscription(s.user.id, sub, ua);
+});
+
+export const removePushAction = action(z.object({ endpoint: z.string().url().max(1000) }), async ({ endpoint }) => {
+  const s = await requireUser();
+  await removePushSubscription(s.user.id, endpoint);
+});
+
+export const testPushAction = action(z.object({ title: z.string().max(120), body: z.string().max(300) }), async ({ title, body }) => {
+  const s = await requireUser();
+  await rateLimit("api", `pushtest:${s.user.id}`);
+  const sent = await sendPush(s.user.id, { title, body, url: "/app", tag: "test" });
+  if (!sent) throw new AppError("NOT_FOUND", "No device");
 });

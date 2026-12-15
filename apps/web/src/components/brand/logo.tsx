@@ -16,13 +16,24 @@ export function LogoMark({ className }: { className?: string }) {
   );
 }
 
+const [, , VB_W, VB_H] = WORDMARK.viewBox.split(" ").map(Number) as [number, number, number, number];
+
 /** Product logo: the monoline "marketmind" wordmark (colour follows currentColor, the spark is the accent).
  *  The mark alone is used only where a square icon is needed (browser tab, app icon) — or with `compact`. */
 export function Logo({ className, compact = false, wordClassName }: { className?: string; compact?: boolean; wordClassName?: string }) {
   if (compact) return <LogoMark className={className} />;
   return (
     <span className={cn("inline-flex items-center", className)} dir="ltr">
-      <svg viewBox={WORDMARK.viewBox} className={cn("h-[32px] w-auto text-brand", wordClassName)} role="img" aria-label={brand.shortName}>
+      <svg
+        viewBox={WORDMARK.viewBox}
+        // Safari sizes an inline SVG with only a CSS height as 0 wide: give it intrinsic size + ratio.
+        width={VB_W}
+        height={VB_H}
+        style={{ aspectRatio: `${VB_W} / ${VB_H}` }}
+        className={cn("h-[32px] w-auto text-brand", wordClassName)}
+        role="img"
+        aria-label={brand.shortName}
+      >
         <path d={WORDMARK.stroke} fill="none" stroke="currentColor" strokeWidth={WORDMARK.width} strokeLinecap="round" strokeLinejoin="round" />
         <path d={WORDMARK.spark} fill="var(--brand-accent)" />
       </svg>

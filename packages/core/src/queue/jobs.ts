@@ -57,7 +57,7 @@ export interface JobPayloads {
   "analytics.fetchAccount": { businessId: string; connectionId: string };
   "analytics.learn": { businessId: string };
   // notifications
-  "notify.deliver": { notificationId: string; channel: "EMAIL" | "WHATSAPP" };
+  "notify.deliver": { notificationId: string; channel: "EMAIL" | "WHATSAPP" | "PUSH" };
   // billing
   "billing.renew": { subscriptionId: string };
   // maintenance (repeatable)

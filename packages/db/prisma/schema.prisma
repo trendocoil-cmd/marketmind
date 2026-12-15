@@ -240,6 +240,7 @@ enum NotificationChannel {
   IN_APP
   EMAIL
   WHATSAPP
+  PUSH
 }
 
 enum AIProviderKind {
@@ -314,6 +315,7 @@ model User {
   tokens        VerificationToken[]
   memberships   TeamMember[]
   notifications Notification[]
+  pushSubscriptions PushSubscription[]
   auditLogs     AuditLog[]          @relation("AuditActor")
   approvals     Approval[]
   chatThreads   ChatThread[]
@@ -1158,6 +1160,22 @@ model ChatMessage {
 }
 
 // ───────────────────────────── Notifications ─────────────────────────────
+
+/// A browser / installed-app (PWA) push endpoint of one device of a user.
+model PushSubscription {
+  id         String    @id @default(cuid())
+  userId     String
+  endpoint   String    @unique
+  p256dh     String
+  auth       String
+  userAgent  String?
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
 
 model Notification {
   id         String              @id @default(cuid())

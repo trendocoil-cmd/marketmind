@@ -2,6 +2,7 @@ import { brand, createLogger } from "@marketmind/core";
 import { prisma, type Locale, type NotificationChannel, type NotificationType, type Prisma, type TeamRole } from "@marketmind/db";
 import { dispatch } from "./jobs/dispatch";
 import { emailLayout, emailSender, whatsAppSender } from "./messaging";
+import { hasPushDevice, sendPush } from "./push";
 
 /**
  * Notification Center. One call creates the in-app notification for each recipient and queues
@@ -127,6 +128,11 @@ export async function notify(input: NotifyInput): Promise<void> {
         await prisma.notificationDelivery.create({ data: { notificationId: notification.id, channel: "EMAIL" } });
         await dispatch("notify.deliver", { notificationId: notification.id, channel: "EMAIL" });
       }
+      // Phone / computer notification from the installed app — on by default once the user enabled a device.
+      if (enabled("PUSH", true) && (await hasPushDevice(user.id))) {
+        await prisma.notificationDelivery.create({ data: { notificationId: notification.id, channel: "PUSH" } });
+        await dispatch("notify.deliver", { notificationId: notification.id, channel: "PUSH" });
+      }
       if (user.phone && enabled("WHATSAPP", false)) {
         await prisma.notificationDelivery.create({ data: { notificationId: notification.id, channel: "WHATSAPP" } });
         await dispatch("notify.deliver", { notificationId: notification.id, channel: "WHATSAPP" });
@@ -139,14 +145,16 @@ export async function notify(input: NotifyInput): Promise<void> {
 }
 
 /** Worker side: deliver one notification on one channel. */
-export async function deliverNotification(notificationId: string, channel: "EMAIL" | "WHATSAPP") {
+export async function deliverNotification(notificationId: string, channel: "EMAIL" | "WHATSAPP" | "PUSH") {
   const n = await prisma.notification.findUnique({ where: { id: notificationId }, include: { user: true } });
   if (!n) return;
   const delivery = await prisma.notificationDelivery.findFirst({ where: { notificationId, channel } });
   const url = n.link ? new URL(n.link, brand.appUrl).toString() : brand.appUrl;
   const cta = TEMPLATES[n.type].cta[n.user.locale];
   try {
-    if (channel === "EMAIL") {
+    if (channel === "PUSH") {
+      await sendPush(n.userId, { title: n.title, body: n.body ?? undefined, url: n.link ?? "/app", tag: n.id });
+    } else if (channel === "EMAIL") {
       await emailSender().send({
         to: n.user.email,
         subject: n.title,
