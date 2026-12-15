@@ -4,7 +4,10 @@ import { SUPABASE_ROOT_CA } from "./supabase-ca";
 
 export * from "../generated/prisma/client";
 
-const globalForPrisma = globalThis as unknown as { __prisma?: PrismaClient; __prismaClass?: unknown };
+// One client per generated PrismaClient class. In dev, Next can load this module in several bundles at
+// once (pages, route handlers, inline jobs), and after `prisma generate` a hot-reloaded copy brings a new
+// class; keeping a client per class means no copy ever closes a pool another copy is still using.
+const globalForPrisma = globalThis as unknown as { __prismaByClass?: Map<unknown, PrismaClient> };
 
 function createClient() {
   const connectionString = process.env.DATABASE_URL;
@@ -36,14 +39,12 @@ function connectionOptions(connectionString: string) {
 /** Lazily-created singleton (survives hot reload in dev). */
 export const prisma: PrismaClient = new Proxy({} as PrismaClient, {
   get(_t, prop) {
-    // Dev: after `prisma generate` the hot-reloaded module has a new PrismaClient class; drop the cached
-    // client built from the old schema, or new tables/fields stay "unknown" until a manual restart.
-    if (globalForPrisma.__prisma && globalForPrisma.__prismaClass !== PrismaClient) {
-      void globalForPrisma.__prisma.$disconnect().catch(() => undefined);
-      globalForPrisma.__prisma = undefined;
+    const clients = (globalForPrisma.__prismaByClass ??= new Map());
+    let client = clients.get(PrismaClient);
+    if (!client) {
+      client = createClient();
+      clients.set(PrismaClient, client);
     }
-    globalForPrisma.__prismaClass = PrismaClient;
-    globalForPrisma.__prisma ??= createClient();
-    return Reflect.get(globalForPrisma.__prisma, prop);
+    return Reflect.get(client, prop);
   },
 });
