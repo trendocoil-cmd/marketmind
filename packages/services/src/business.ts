@@ -57,7 +57,11 @@ export async function addBrandAsset(businessId: string, mediaId: string, type: B
   const media = await prisma.mediaFile.findFirst({ where: { id: mediaId, businessId } });
   if (!media) throw new AppError("NOT_FOUND", "Media not found");
   const asset = await prisma.brandAsset.create({ data: { businessId, mediaId, type, label } });
-  if (type === "LOGO") await prisma.business.update({ where: { id: businessId }, data: { logoMediaId: mediaId } });
+  if (type === "LOGO") {
+    await prisma.business.update({ where: { id: businessId }, data: { logoMediaId: mediaId } });
+    // Tagged for good: even after it stops being the logo it is never reused as a post photo / Reel scene.
+    if (!media.tags.includes("logo")) await prisma.mediaFile.update({ where: { id: mediaId }, data: { tags: { push: "logo" } } });
+  }
   return asset;
 }
 

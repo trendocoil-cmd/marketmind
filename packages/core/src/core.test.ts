@@ -57,3 +57,16 @@ test("resolveSpeaker: defaults, valid picks, and stale or cross-gender ids fall 
   assert.equal(resolveSpeaker({ voiceFemaleId: "gone" }).voiceId, defF.voiceId);
   assert.equal(resolveSpeaker({ speakerGender: "robot" }).gender, "female");
 });
+
+test("resolveSpeaker: Arabic content uses native Arabic voices, other languages the multilingual set", async () => {
+  const { resolveSpeaker, voicesFor, VOICE_OPTIONS } = await import("./config/voices");
+  const maya = VOICE_OPTIONS.find((v) => v.name === "Maya")!.id;
+  const ar = resolveSpeaker({ voiceFemaleId: maya }, "ar").voiceId!;
+  assert.equal(VOICE_OPTIONS.find((v) => v.id === ar)!.lang, "ar");
+  assert.equal(resolveSpeaker({ voiceFemaleId: maya }, "he").voiceId, maya);
+  const khaled = VOICE_OPTIONS.find((v) => v.name === "Khaled")!.id;
+  assert.equal(resolveSpeaker({ speakerGender: "male", voiceMaleId: khaled }, "ar").voiceId, khaled);
+  assert.notEqual(resolveSpeaker({ speakerGender: "male", voiceMaleId: khaled }, "he").voiceId, khaled);
+  assert.ok(voicesFor("ar").every((v) => v.lang === "ar"));
+  assert.ok(voicesFor("en").every((v) => !v.lang));
+});

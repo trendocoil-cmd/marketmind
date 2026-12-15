@@ -18,13 +18,18 @@ const LINES = {
   ar: "مرحباً! أنا صوت مشروعك. هكذا ستبدو فيديوهاتك على إنستغرام.",
   en: "Hi! I'm your business's voice. This is how your Instagram videos will sound.",
 } as const;
-const all = process.argv.length <= 2;
+const NATIVE_LINES = { ar: "مرحبا! أنا صوت مصلحتك. هيك رح تنسمع فيديوهاتك عالإنستغرام." } as const;
+const all = process.argv.length <= 2 || (process.argv.length === 3 && process.argv.includes("--new"));
 const voice = elevenLabsVoice({ apiKey: process.env.ELEVENLABS_API_KEY } as never);
 
 if (all || process.argv.includes("--voices")) {
   mkdirSync(join(OUT, "voices"), { recursive: true });
+  // Native voices (lang set) only get a preview in their own language, spoken in their dialect.
+  const only = process.argv.includes("--new") ? (id: string, lang: string) => !existsSync(join(OUT, "voices", `${id}-${lang}.mp3`)) : () => true;
   for (const v of VOICE_OPTIONS) {
-    for (const [lang, text] of Object.entries(LINES)) {
+    const lines = v.lang ? { [v.lang]: NATIVE_LINES[v.lang as keyof typeof NATIVE_LINES] } : LINES;
+    for (const [lang, text] of Object.entries(lines)) {
+      if (!only(v.id, lang)) continue;
       const { audio } = await voice.synthesize({ text, language: lang as keyof typeof LINES, voiceId: v.id });
       writeFileSync(join(OUT, "voices", `${v.id}-${lang}.mp3`), audio.data!);
       console.log("voice", v.name, lang, audio.data!.length);

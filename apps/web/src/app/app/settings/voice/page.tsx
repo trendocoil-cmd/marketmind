@@ -1,4 +1,4 @@
-import { PRESENTER_OPTIONS, resolveSpeaker, VOICE_OPTIONS } from "@marketmind/core";
+import { PRESENTER_OPTIONS, resolveSpeaker, voicesFor } from "@marketmind/core";
 import { prisma } from "@marketmind/db";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
@@ -16,15 +16,16 @@ export default async function VoiceSettingsPage() {
   const b = ctx.business;
   // Previews play in the language the Reels will actually be spoken in, not the UI language.
   const profile = await prisma.businessProfile.findUnique({ where: { businessId: b.id }, select: { contentLanguage: true } });
-  const female = resolveSpeaker({ ...b, speakerGender: "female" });
-  const male = resolveSpeaker({ ...b, speakerGender: "male" });
+  const lang = profile?.contentLanguage ?? b.languages[0] ?? locale;
+  const female = resolveSpeaker({ ...b, speakerGender: "female" }, lang);
+  const male = resolveSpeaker({ ...b, speakerGender: "male" }, lang);
   return (
     <SpeakerForm
       t={s.voice}
       save={s.save}
       saved={s.saved}
-      previewLang={profile?.contentLanguage ?? b.languages[0] ?? locale}
-      voices={VOICE_OPTIONS}
+      previewLang={lang}
+      voices={voicesFor(lang)}
       presenters={PRESENTER_OPTIONS}
       d={{
         speakerGender: b.speakerGender === "male" ? "male" : "female",

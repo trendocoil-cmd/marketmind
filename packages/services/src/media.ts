@@ -133,30 +133,65 @@ function wrap(text: string, maxChars: number, maxLines: number): string[] {
   return lines;
 }
 
+function hexRgb(hex: string): [number, number, number] | null {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return null;
+  const n = parseInt(m[1]!, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/** Relative luminance (WCAG), 0 = black … 1 = white. */
+function luminance(hex: string): number {
+  const rgb = hexRgb(hex);
+  if (!rgb) return 0.5;
+  const [r, g, b] = rgb.map((c) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
 /**
- * Renders an on-brand text card (brand gradient + headline + business name) as PNG.
- * Used when no image provider is configured, and for quote/tip style posts.
+ * Renders a clean on-brand card (solid brand surface, one strong headline, no gradients) as PNG.
+ * Used when no image provider is configured, for text/claim slides in Reels, and as the Reel end card
+ * (`logo` = the business's real logo, `cta` = a pill button, `sub` = e.g. the website).
  */
-export async function renderBrandCard(opts: { headline: string; sub?: string; businessName: string; colors: string[]; aspectRatio: keyof typeof SIZES; rtl: boolean }): Promise<Uint8Array> {
+export async function renderBrandCard(opts: { headline: string; sub?: string; cta?: string; logo?: Uint8Array; businessName: string; colors: string[]; aspectRatio: keyof typeof SIZES; rtl: boolean }): Promise<Uint8Array> {
   const [w, h] = SIZES[opts.aspectRatio];
-  const c1 = opts.colors[0] ?? "#6D4AFF";
-  const c2 = opts.colors[1] ?? "#FF5C8A";
-  const lines = wrap(opts.headline, opts.aspectRatio === "16:9" ? 34 : 20, 5);
-  const fontSize = lines.length > 3 ? 76 : 92;
-  const startY = h / 2 - ((lines.length - 1) * fontSize * 1.25) / 2;
-  const anchor = "middle";
+  const valid = opts.colors.filter((c) => hexRgb(c));
+  // Accent: the brand's most saturated/darker colour; surface: its light tint when it has one, else near-white.
+  const accent = valid.find((c) => luminance(c) < 0.45) ?? "#1f2937";
+  const surface = valid.find((c) => luminance(c) > 0.75) ?? "#f7f7f8";
+  const ink = "#0f172a";
+  const end = Boolean(opts.logo || opts.cta);
+  const lines = wrap(opts.headline, opts.aspectRatio === "16:9" ? 30 : 16, 4);
+  const fontSize = lines.length > 2 ? 84 : 100;
+  const lh = fontSize * 1.22;
+  const blockH = (lines.length - 1) * lh;
+  const centerY = end ? h * 0.5 : h * 0.47;
+  const startY = centerY - blockH / 2 + fontSize * 0.35;
   const x = w / 2;
+  const font = "Rubik, Arial, 'Noto Sans Hebrew', 'Noto Sans Arabic', sans-serif";
+  const dir = opts.rtl ? 'direction="rtl"' : "";
+  const ctaW = opts.cta ? Math.min(w - 160, 120 + opts.cta.length * 30) : 0;
+  const ctaY = startY + blockH + 150;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs>
-  <rect width="${w}" height="${h}" fill="url(#g)"/>
-  <circle cx="${w * 0.85}" cy="${h * 0.12}" r="${w * 0.22}" fill="#fff" opacity="0.08"/>
-  <circle cx="${w * 0.1}" cy="${h * 0.9}" r="${w * 0.3}" fill="#fff" opacity="0.06"/>
-  <g font-family="Rubik, Arial, 'Noto Sans Hebrew', 'Noto Sans Arabic', sans-serif" fill="#fff" text-anchor="${anchor}" ${opts.rtl ? 'direction="rtl"' : ""}>
-    ${lines.map((l, i) => `<text x="${x}" y="${startY + i * fontSize * 1.25}" font-size="${fontSize}" font-weight="700">${escapeXml(l)}</text>`).join("\n    ")}
-    ${opts.sub ? `<text x="${x}" y="${startY + lines.length * fontSize * 1.25 + 30}" font-size="40" opacity="0.9">${escapeXml(opts.sub.slice(0, 60))}</text>` : ""}
-    <text x="${x}" y="${h - 80}" font-size="38" font-weight="600" opacity="0.95">${escapeXml(opts.businessName)}</text>
+  <rect width="${w}" height="${h}" fill="${surface}"/>
+  <rect x="${x - 60}" y="${startY - fontSize - 70}" width="120" height="12" rx="6" fill="${accent}"/>
+  <g font-family="${font}" text-anchor="middle" ${dir}>
+    ${lines.map((l, i) => `<text x="${x}" y="${startY + i * lh}" font-size="${fontSize}" font-weight="800" fill="${ink}">${escapeXml(l)}</text>`).join("\n    ")}
+    ${opts.cta ? `<rect x="${x - ctaW / 2}" y="${ctaY - 62}" width="${ctaW}" height="104" rx="52" fill="${accent}"/><text x="${x}" y="${ctaY + 4}" font-size="42" font-weight="700" fill="#ffffff">${escapeXml(opts.cta.slice(0, 40))}</text>` : ""}
+    ${opts.sub ? `<text x="${x}" y="${opts.cta ? ctaY + 130 : startY + blockH + 110}" font-size="40" font-weight="500" fill="${ink}" opacity="0.7" direction="ltr">${escapeXml(opts.sub.slice(0, 60))}</text>` : ""}
+    ${opts.logo ? "" : `<text x="${x}" y="${h - 110}" font-size="36" font-weight="600" fill="${ink}" opacity="0.55">${escapeXml(opts.businessName)}</text>`}
   </g>
 </svg>`;
   const sharp = (await import("sharp")).default;
-  return new Uint8Array(await sharp(Buffer.from(svg)).png().toBuffer());
+  let img = sharp(Buffer.from(svg));
+  if (opts.logo) {
+    const size = Math.round(w * 0.3);
+    const logo = await sharp(Buffer.from(opts.logo)).resize(size, size, { fit: "inside" }).png().toBuffer();
+    const meta = await sharp(logo).metadata();
+    img = sharp(await img.png().toBuffer()).composite([{ input: logo, left: Math.round((w - (meta.width ?? size)) / 2), top: Math.round(startY - fontSize - 120 - (meta.height ?? size)) }]);
+  }
+  return new Uint8Array(await img.png().toBuffer());
 }

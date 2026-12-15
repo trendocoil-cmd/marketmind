@@ -181,6 +181,8 @@ interface RenderScene {
   presenterAudioMediaId?: string;
   subtitle: string;
   headline: string;
+  /** Final brand slide: real logo + CTA. */
+  endCard?: boolean;
 }
 
 function planDurations(script: ReelScript, targetSec: number): number[] {
@@ -242,7 +244,7 @@ async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, 
   const voiceOn = await hasRealProvider("VOICE");
   let voiceFailed = false;
   const presenterOn = await hasRealProvider("PRESENTER");
-  const speaker = resolveSpeaker(b.business);
+  const speaker = resolveSpeaker(b.business, b.locale);
   let v = 0;
   let im = 0;
   const out: RenderScene[] = [];
@@ -251,11 +253,18 @@ async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, 
     if (s.source === "presenter" && !presenterOn) scene.source = "ai_video";
     if (scene.source === "uploaded_video") {
       if (videos.length) scene.mediaId = videos[v++ % videos.length]!.id;
-      else scene.source = images.length ? "uploaded_image" : "ai_video";
+      else scene.source = images.length ? "uploaded_image" : "card";
     }
+    // A scene planned around the owner's real media never turns into invented AI footage: no media → a designed card.
     if (scene.source === "uploaded_image") {
       if (images.length) scene.mediaId = images[im++ % images.length]!.id;
-      else scene.source = "ai_video";
+      else scene.source = "card";
+    }
+    // The end card is always the brand slide with the real logo and the CTA.
+    if (i === script.scenes.length - 1 && script.scenes.length > 1) {
+      scene.source = "card";
+      scene.mediaId = undefined;
+      scene.endCard = true;
     }
     // Voiceover in the business's voice. Scene stretches to fit the spoken line. Presenter scenes get the same
     // voice as narration for the avatar to lip-sync, so the brand sounds the same with or without a presenter.
@@ -303,7 +312,7 @@ async function startReelRender(b: BrandBrain, item: ContentItem, version: Conten
       if (scene.source === "presenter") {
         const narration = scene.presenterAudioMediaId ? await prisma.mediaFile.findFirst({ where: { id: scene.presenterAudioMediaId, businessId } }) : null;
         const audio = narration ? { data: await readMediaBytes(narration), mimeType: narration.mimeType } : undefined;
-        const job = await submitPresenter({ ...ctx, operation: "reel.presenter" }, { script: script.scenes[i]!.voiceover || script.voiceoverScript, language: b.locale, aspectRatio: "9:16", audio, avatarId: resolveSpeaker(b.business).presenterId });
+        const job = await submitPresenter({ ...ctx, operation: "reel.presenter" }, { script: script.scenes[i]!.voiceover || script.voiceoverScript, language: b.locale, aspectRatio: "9:16", audio, avatarId: resolveSpeaker(b.business, b.locale).presenterId });
         jobs.push({ scene: i, kind: "PRESENTER", providerKey: job.providerKey, jobId: job.jobId, charged: { op: "video.presenter", units: 1 } });
         continue;
       }
@@ -412,6 +421,16 @@ export async function composeReelJob(p: JobPayloads["reel.compose"]) {
   const owned = async (id?: string) => (id ? prisma.mediaFile.findFirst({ where: { id, businessId: p.businessId, deletedAt: null } }) : null);
   const workDir = await mkdtemp(join(tmpdir(), "reel-"));
   try {
+    const logoMedia = (await brandMedia(p.businessId)).logo;
+    let logoPng: Uint8Array | undefined;
+    if (logoMedia) {
+      try {
+        logoPng = await toPng(await readMediaBytes(logoMedia), 340);
+      } catch {
+        logoPng = undefined;
+      }
+    }
+    const site = b.business.website ? b.business.website.replace(/^https?:\/\//, "").replace(/\/$/, "") : undefined;
     const scenes: ComposeScene[] = [];
     for (const [i, s] of plan.entries()) {
       const clip = await owned(p.clips[String(i)]);
@@ -434,7 +453,13 @@ export async function composeReelJob(p: JobPayloads["reel.compose"]) {
       }
       if (!loaded) {
         const colors = b.profile?.brandColors?.length ? b.profile.brandColors : [];
-        await writeFile(path, await renderBrandCard({ headline: s.headline || b.business.name, businessName: b.business.name, colors, aspectRatio: "9:16", rtl: b.locale !== "en" }));
+        await writeFile(path, await renderBrandCard({
+          headline: s.endCard ? b.business.name : s.headline || b.business.name,
+          cta: s.endCard ? s.headline || undefined : undefined,
+          sub: s.endCard ? site : undefined,
+          logo: s.endCard ? logoPng : undefined,
+          businessName: b.business.name, colors, aspectRatio: "9:16", rtl: b.locale !== "en",
+        }));
       }
       let voicePath: string | undefined;
       const voice = await owned(s.voiceMediaId);
@@ -449,15 +474,10 @@ export async function composeReelJob(p: JobPayloads["reel.compose"]) {
       // A card already shows the headline big → only the subtitle goes on top.
       scenes.push({ kind, path, durationSec: s.durationSec, clipAudio: s.source === "presenter" && !!clip, subtitle: s.subtitle, headline: loaded ? s.headline : undefined, voicePath });
     }
-    const logoMedia = (await brandMedia(p.businessId)).logo;
     let logoPath: string | undefined;
-    if (logoMedia) {
-      try {
-        logoPath = join(workDir, "logo.png");
-        await writeFile(logoPath, await toPng(await readMediaBytes(logoMedia), 340));
-      } catch {
-        logoPath = undefined;
-      }
+    if (logoPng) {
+      logoPath = join(workDir, "logo.png");
+      await writeFile(logoPath, logoPng);
     }
     const outPath = join(workDir, "reel.mp4");
     let video: MediaFile;
