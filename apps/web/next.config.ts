@@ -45,7 +45,7 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // `npm run dev:public` serves dev through a Cloudflare quick tunnel (for Meta callbacks/webhooks).
   allowedDevOrigins: ["*.trycloudflare.com"],
-  serverExternalPackages: ["bullmq", "ioredis", "pg", "@node-rs/argon2", "sharp"],
+  serverExternalPackages: ["bullmq", "ioredis", "pg", "@node-rs/argon2", "sharp", "playwright-core"],
   images: {
     remotePatterns: [
       { protocol: "https", hostname: "placehold.co" },

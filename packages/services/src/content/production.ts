@@ -11,6 +11,7 @@ import { withAgentRun } from "../agents/run";
 import { assertCanCreate, creditCost, getCreditBalances, getEntitlements, refundCredits } from "../entitlements";
 import { dispatch } from "../jobs/dispatch";
 import { brandSurface, mediaUrl, readMediaBytes, renderBrandCard, saveGenerated, saveUpload } from "../media";
+import { openMotionStudio, type MotionStudio } from "./motion";
 import { composeReel, cutAudio, renderProductPost, speedAudio, speedVideo, extractCover, mediaDuration, renderScreenScene, silences, synthWhoosh, toPng, type ComposeScene } from "./compose";
 import { notify } from "../notifications";
 import { brandLook, describeMedia, mediaView } from "./media-insight";
@@ -737,6 +738,10 @@ export async function composeReelJob(p: JobPayloads["reel.compose"]) {
     const site = b.business.website ? b.business.website.replace(/^https?:\/\//, "").replace(/\/$/, "") : undefined;
     const scenes: ComposeScene[] = [];
     let look: Awaited<ReturnType<typeof brandLook>> | undefined;
+    // Screen moments and the end card are filmed as real motion design when a local Chrome is available.
+    let studio: MotionStudio | null | undefined;
+    const motion = async () => (studio === undefined ? (studio = await openMotionStudio()) : studio);
+    try {
     for (const [i, s] of plan.entries()) {
       const clip = await owned(p.clips[String(i)]);
       const media = clip ?? (await owned(s.mediaId));
@@ -744,6 +749,7 @@ export async function composeReelJob(p: JobPayloads["reel.compose"]) {
       let path = join(workDir, `scene-${i}.png`);
       let loaded = false;
       let layers: ComposeScene["layers"];
+      let designed = false;
       if (media) {
         try {
           const bytes = await readMediaBytes(media);
@@ -755,13 +761,45 @@ export async function composeReelJob(p: JobPayloads["reel.compose"]) {
           } else if (view && view !== "photo") {
             // A real screenshot → designed product shot (device on the brand backdrop, headline above, motion).
             look ??= await brandLook(b.business.id).catch(() => null);
+            const surf = brandSurface(b.profile?.brandColors ?? []);
+            const st = await motion();
+            if (st) {
+              try {
+                const out = join(workDir, `scene-${i}.mp4`);
+                await st.screenScene({ image: bytes, view, headline: s.headline || b.business.name, accent: surf.accent, ink: surf.ink, rtl: b.locale !== "en", look, durationSec: s.durationSec, outPath: out });
+                kind = "video";
+                path = out;
+                designed = true;
+              } catch (err) {
+                log.warn("reel.motion.screen_failed", { scene: i, error: (err as Error).message });
+              }
+            }
+            if (!designed) {
             const shot = await renderScreenScene({ image: bytes, view, headline: s.headline || b.business.name, ...brandSurface(b.profile?.brandColors ?? []), rtl: b.locale !== "en", dir: workDir, key: `scene-${i}`, look });
             path = shot.base;
             layers = shot.layers;
+            designed = true;
+            }
           } else await writeFile(path, await toPng(bytes));
           loaded = true;
         } catch (err) {
           log.warn("reel.compose.media_unavailable", { scene: i, error: (err as Error).message });
+        }
+      }
+      if (!loaded && s.endCard) {
+        const st = await motion();
+        if (st) {
+          try {
+            look ??= await brandLook(b.business.id).catch(() => null);
+            const surf = brandSurface(b.profile?.brandColors ?? []);
+            const out = join(workDir, `scene-${i}.mp4`);
+            await st.endCard({ businessName: b.business.name, cta: s.headline || undefined, site, logo: logoPng, accent: surf.accent, ink: surf.ink, rtl: b.locale !== "en", look, durationSec: s.durationSec, outPath: out });
+            kind = "video";
+            path = out;
+            loaded = designed = true;
+          } catch (err) {
+            log.warn("reel.motion.endcard_failed", { scene: i, error: (err as Error).message });
+          }
         }
       }
       if (!loaded) {
@@ -786,7 +824,10 @@ export async function composeReelJob(p: JobPayloads["reel.compose"]) {
         }
       }
       // A card already shows the headline big → only the subtitle goes on top.
-      scenes.push({ kind, path, layers, durationSec: s.durationSec, clipAudio: s.source === "presenter" && !!clip, subtitle: s.endCard ? undefined : s.subtitle, headline: loaded && !layers ? s.headline : undefined, voicePath });
+      scenes.push({ kind, path, layers, durationSec: s.durationSec, clipAudio: s.source === "presenter" && !!clip, subtitle: s.endCard ? undefined : s.subtitle, headline: loaded && !designed ? s.headline : undefined, voicePath });
+    }
+    } finally {
+      await studio?.close();
     }
     let logoPath: string | undefined;
     if (logoPng) {

@@ -274,7 +274,8 @@ export async function composeReel(opts: { scenes: ComposeScene[]; workDir: strin
         ? // Slow push-in on stills (crop window drifts down) — cheap and smooth.
           `[${sceneIn[i]}:v]scale=${Math.round(W * 1.1)}:${Math.round(H * 1.1)}:force_original_aspect_ratio=increase,crop=${Math.round(W * 1.1)}:${Math.round(H * 1.1)},crop=${W}:${H}:x='(in_w-out_w)/2':y='(in_h-out_h)*t/${d}',setsar=1,fps=${FPS},trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p`
         : `[${sceneIn[i]}:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,fps=${FPS},tpad=stop_mode=clone:stop_duration=${d},trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p`;
-    filters.push(`${v},fade=t=in:st=0:d=0.18[v${i}]`);
+    // Clean cuts between scenes (a dip to black flashes on light designs); only the opening fades in.
+    filters.push(`${v}${i === 0 ? ",fade=t=in:st=0:d=0.18" : ""}[v${i}]`);
     // Motion layers: each fades in and rises into place with an ease-out (cubic), then drifts gently.
     let base = `v${i}`;
     for (const [k, l] of (s.layers ?? []).entries()) {
