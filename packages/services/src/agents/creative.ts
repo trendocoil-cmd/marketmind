@@ -56,6 +56,12 @@ export const ReelScriptSchema = z.object({
 });
 export type ReelScript = z.infer<typeof ReelScriptSchema>;
 
+export const ReelRevisionSchema = ReelScriptSchema.extend({
+  changeSummary: z.string().describe("short summary of what changed, in the language of the owner's request"),
+  replyToOwner: z.string().describe("one friendly sentence to the owner, in the language of the owner's request, saying exactly what was changed (never claim a change that is not in the script)"),
+});
+export type ReelRevision = z.infer<typeof ReelRevisionSchema>;
+
 export const RevisionSchema = z.object({
   hook: z.string(),
   headline: z.string(),
@@ -65,8 +71,8 @@ export const RevisionSchema = z.object({
   textOverlay: z.string(),
   visualPrompt: z.string(),
   regenerateVisual: z.boolean().describe("true only if the request asks to change the image/video"),
-  changeSummary: z.string().describe("short summary, in the content language, of what changed"),
-  replyToOwner: z.string().describe("one friendly sentence to the owner, in the content language, confirming the change"),
+  changeSummary: z.string().describe("short summary, in the language of the owner's request, of what changed"),
+  replyToOwner: z.string().describe("one friendly sentence to the owner, in the language the owner wrote the request in, saying exactly what changed"),
   scores: Score,
 });
 export type Revision = z.infer<typeof RevisionSchema>;
@@ -194,6 +200,18 @@ export async function writeReelScript(b: BrandBrain, item: ContentItem, seed: Co
     `${extraInstruction ? `${extraInstruction}\n` : ""}Your previous draft was too long (${spokenWords(first)} spoken words, ${first.scenes.length} scenes). Keep the same idea and the best lines, but cut to at most ${budget} words and ${maxScenes} scenes.`);
 }
 
+/** How a Reel is built (sources, honesty, design, voice): shared by the writer and the editor. */
+function reelSceneRules(b: BrandBrain): string {
+  return `Scene sources:
+- "uploaded_video"/"uploaded_image": the owner's real media (only when it exists). The only way to show this business's own app/software screens, real products, place or team.
+- "ai_video": generated footage, only for people / places / moments (e.g. an empty treatment room, a therapist glancing at the clock). It can't show screens, logos or readable text, and must never stand in for this business's own product or app: describe phones from the back or face-down, never their screen. Keep each shot physically simple and natural (one action, real-world logic: a phone at the ear shows its back).
+- "card": ONLY the final scene (end card: the real logo + the CTA). Never use plain text slides anywhere else: every other scene shows something real — the owner's screens/photos for the product, "ai_video" for people and moments.
+- "presenter": only if the topic needs someone talking to camera.
+Write like a senior motion designer: a strong visual hook, one idea per scene, varied shots, overlays short and readable, every scene earning its place.
+Voiceover: ${spokenDialect(b)}, the same dialect in every scene. It is one person talking naturally to a friend, warm and sensitive, not an ad being read: short spoken phrases, natural rhythm, a real reaction here and there; no slogans, no announcer tone. You may add at most two ElevenLabs delivery tags in square brackets where they help (e.g. [warmly], [softly], [light laugh]); they are spoken as delivery, never shown.
+Overlays and subtitles use the same dialect.`;
+}
+
 async function draftReelScript(b: BrandBrain, item: ContentItem, seed: ContentVersion | null, uploads: { images: number; videos: number; catalog?: string }, target: number, budget: number, maxScenes: number, agentRunId?: string, extraInstruction?: string): Promise<ReelScript> {
   const { data } = await generateJson(
     { businessId: b.business.id, agent: "REEL_CREATOR", operation: "content.reelScript", agentRunId, credit: { op: "text.caption", units: 2 } },
@@ -204,14 +222,7 @@ Hard limit: the whole voiceover is at most ${budget} spoken words (it is spoken 
 ${itemBrief(item, seed)}
 Available owner media: ${uploads.videos} real videos, ${uploads.images} real photos/screenshots.${uploads.videos + uploads.images === 0 ? " There are NO real photos or screenshots: never plan an \"uploaded_video\"/\"uploaded_image\" scene." : ""}
 ${uploads.catalog ? `The owner's files (ref (kind): what it shows):\n${uploads.catalog}\nScreens (mobile_screen/desktop_screen/mockup) are shown as a designed product shot: inside a phone/browser on the brand backdrop with the overlay as a bold headline above it — the strongest way to show the product. Use each file at most once, pick the one that matches what the voiceover says, and give it as mediaRef.` : ""}
-Scene sources:
-- "uploaded_video"/"uploaded_image": the owner's real media (only when it exists). The only way to show this business's own app/software screens, real products, place or team.
-- "ai_video": generated footage, only for people / places / moments (e.g. an empty treatment room, a therapist glancing at the clock). It can't show screens, logos or readable text, and must never stand in for this business's own product or app: describe phones from the back or face-down, never their screen. Keep each shot physically simple and natural (one action, real-world logic: a phone at the ear shows its back).
-- "card": ONLY the final scene (end card: the real logo + the CTA). Never use plain text slides anywhere else: every other scene shows something real — the owner's screens/photos for the product, "ai_video" for people and moments.
-- "presenter": only if the topic needs someone talking to camera.
-Write like a senior motion designer: a strong visual hook, one idea per scene, varied shots, overlays short and readable, every scene earning its place.
-Voiceover: ${spokenDialect(b)}, the same dialect in every scene. It is one person talking naturally to a friend, warm and sensitive, not an ad being read: short spoken phrases, natural rhythm, a real reaction here and there; no slogans, no announcer tone. You may add at most two ElevenLabs delivery tags in square brackets where they help (e.g. [warmly], [softly], [light laugh]); they are spoken as delivery, never shown.
-Overlays and subtitles use the same dialect.
+${reelSceneRules(b)}
 ${extraInstruction ? `Owner instruction: ${extraInstruction}` : ""}`,
       schema: ReelScriptSchema,
       schemaName: "reel_script",
@@ -234,6 +245,34 @@ const QUICK_TWEAKS: Record<string, string> = {
 
 export function quickTweakInstruction(key: string): string | null {
   return QUICK_TWEAKS[key] ?? null;
+}
+
+/**
+ * Reel editor: applies the owner's change request to the Reel itself (scenes, which real screenshot each scene
+ * shows, voiceover, overlays), keeping every scene that was not asked about exactly as it is.
+ */
+export async function reviseReelScript(b: BrandBrain, item: ContentItem, current: ContentVersion, request: string, catalog: string, agentRunId?: string): Promise<ReelRevision> {
+  const script = (current.script ?? {}) as { scenes?: unknown[]; voiceover?: string; music?: string; durationSec?: number };
+  const { data } = await generateJson(
+    { businessId: b.business.id, agent: "REEL_CREATOR", operation: "content.reelRevise", agentRunId, credit: { op: "text.revision" } },
+    {
+      system: agentSystemPrompt("Reel Creator", b, "- You are editing an existing Reel after feedback from the business owner. Change only what was asked; keep everything else identical."),
+      prompt: `Current Reel:
+${JSON.stringify({ hook: current.hook, caption: current.caption, cta: current.cta, hashtags: current.hashtags, music: script.music, durationSec: script.durationSec, scenes: script.scenes })}
+
+The owner's files (ref (kind): what it shows):
+${catalog || "(none)"}
+
+Owner's request: "${request}"
+
+Return the whole Reel with the request applied. Scenes the request does not touch must stay byte-for-byte identical (same source, mediaRef, visual, voiceover, overlay, durationSec) so their footage can be reused. When the owner says a screen/photo is wrong, pick the file from the list whose description really matches (by mediaRef); if none matches, say so in replyToOwner instead of pretending.
+${reelSceneRules(b)}`,
+      schema: ReelRevisionSchema,
+      schemaName: "reel_revision",
+    },
+    () => ({ ...reelFixture(b, item, current, false, script.durationSec ?? 30), changeSummary: request, replyToOwner: "OK" }),
+  );
+  return data;
 }
 
 export async function reviseContent(b: BrandBrain, item: ContentItem, current: ContentVersion, request: string, agentRunId?: string): Promise<Revision> {

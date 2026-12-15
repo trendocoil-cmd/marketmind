@@ -48,7 +48,10 @@ export default async function ContentPage({ params }: PageProps<"/app/content/[i
     scheduledAt: item.scheduledAt?.toISOString() ?? null, publishedAt: item.publishedAt?.toISOString() ?? null, currentVersionId: item.currentVersionId,
     scores: { hook: item.scoreHook, visual: item.scoreVisual, cta: item.scoreCta, brand: item.scoreBrandMatch, potential: item.scorePotential },
     versions,
-    chat: item.approvals.flatMap((a) => a.messages.map((msg) => ({ id: msg.id, author: msg.author, body: msg.body, channel: msg.channel, createdAt: msg.createdAt.toISOString() }))),
+    // Each new approval round carries the conversation so far (copied with its original timestamps): show every message once.
+    chat: item.approvals
+      .flatMap((a) => a.messages.map((msg) => ({ id: msg.id, author: msg.author, body: msg.body, channel: msg.channel, createdAt: msg.createdAt.toISOString() })))
+      .filter((m, i, all) => all.findIndex((x) => x.author === m.author && x.body === m.body && x.createdAt === m.createdAt) === i),
     publication: item.publications[0] ? { status: item.publications[0].status, permalink: item.publications[0].permalink, lastError: item.publications[0].lastError, attempts: item.publications[0].attempts } : null,
     metrics: m ? { reach: m.reach, views: m.views, likes: m.likes, comments: m.comments, shares: m.shares, saves: m.saves } : null,
     reel: item.reel ? { renderStatus: item.reel.renderStatus, durationSec: item.reel.durationSec, musicSuggestion: item.reel.musicSuggestion } : null,

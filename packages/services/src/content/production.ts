@@ -6,7 +6,7 @@ import { AppError, assertTransition, canTransition, createLogger, resolveSpeaker
 import { prisma, type ContentItem, type ContentVersion, type MediaFile, type Prisma } from "@marketmind/db";
 import { generateAudioAsset, generateImages, generateJson, hasRealProvider, pollPresenter, pollVideo, submitPresenter, submitVideo, synthesizeVoice } from "../ai/runtime";
 import { assertBrandReady, loadBrandBrain, spokenDialect, type BrandBrain } from "../agents/brand";
-import { aspectFor, reviseContent, writePostCopy, writeReelScript, type PostCopy, type ReelScript } from "../agents/creative";
+import { aspectFor, reviseContent, reviseReelScript, writePostCopy, writeReelScript, type PostCopy, type ReelScript } from "../agents/creative";
 import { withAgentRun } from "../agents/run";
 import { assertCanCreate, creditCost, getCreditBalances, getEntitlements, refundCredits } from "../entitlements";
 import { dispatch } from "../jobs/dispatch";
@@ -185,6 +185,8 @@ interface RenderScene {
   headline: string;
   /** Final brand slide: real logo + CTA. */
   endCard?: boolean;
+  /** Footage the scene used (ai_video / presenter), kept so an edit can reuse it. */
+  clipMediaId?: string;
 }
 
 /** A voiceover line without its delivery tags ("[warmly] …"): what the captions show. */
@@ -210,20 +212,7 @@ export async function generateReel(businessId: string, contentItemId: string, ag
     try {
       const b = await loadBrandBrain(businessId);
       const seed = await latestVersion(contentItemId);
-      const media = await brandMedia(businessId);
-      // Only real media the owner attached; a previous version's AI output (the old Reel, its cover) is never a scene.
-      const seedReal = seed?.media.filter((m) => m.media.source !== "GENERATED" && !m.media.deletedAt && !m.media.tags.includes("logo")).map((m) => m.media) ?? [];
-      const seedVideos = seedReal.filter((m) => m.kind === "VIDEO");
-      const seedImages = seedReal.filter((m) => m.kind === "IMAGE");
-      const uniq = (l: MediaFile[]) => l.filter((m, k) => l.findIndex((x) => x.id === m.id) === k);
-      const videos = uniq([...seedVideos, ...media.videos]);
-      const images = uniq([...seedImages, ...media.productImages, ...media.businessImages]).slice(0, 20);
-      // Like a designer, look through the folder first: what is each photo / screenshot?
-      await describeMedia(businessId, images, agentRunId);
-      const catalog = [
-        ...images.map((m, k) => `img${k + 1} (${mediaView(m) ?? "photo"}): ${m.altText || m.fileName}`),
-        ...videos.slice(0, 10).map((m, k) => `vid${k + 1} (video): ${m.altText || m.fileName}`),
-      ].join("\n");
+      const { images, videos, catalog } = await reelPool(businessId, seed, agentRunId);
       const targetSec = item.reel?.durationSec && item.reel.durationSec >= 10 ? Math.min(90, item.reel.durationSec) : DEFAULT_REEL_SEC;
       // Cheap early stop (before any writing/voice is paid for) when there is clearly no video budget left.
       if (await hasRealProvider("VIDEO")) {
@@ -257,6 +246,23 @@ export async function generateReel(businessId: string, contentItemId: string, ag
       throw err;
     }
   }, (r) => r as Prisma.InputJsonValue);
+}
+
+/** The owner's real media a Reel can use, catalogued (described once by vision) with refs img1…/vid1… for the writer. */
+async function reelPool(businessId: string, seed: Awaited<ReturnType<typeof latestVersion>>, agentRunId?: string) {
+  const media = await brandMedia(businessId);
+  // Only real media the owner attached; a previous version's AI output (the old Reel, its cover) is never a scene.
+  const seedReal = seed?.media.filter((m) => m.media.source !== "GENERATED" && !m.media.deletedAt && !m.media.tags.includes("logo")).map((m) => m.media) ?? [];
+  const uniq = (l: MediaFile[]) => l.filter((m, k) => l.findIndex((x) => x.id === m.id) === k);
+  const videos = uniq([...seedReal.filter((m) => m.kind === "VIDEO"), ...media.videos]);
+  const images = uniq([...seedReal.filter((m) => m.kind === "IMAGE"), ...media.productImages, ...media.businessImages]).slice(0, 20);
+  // Like a designer, look through the folder first: what is each photo / screenshot?
+  await describeMedia(businessId, images, agentRunId);
+  const catalog = [
+    ...images.map((m, k) => `img${k + 1} (${mediaView(m) ?? "photo"}): ${m.altText || m.fileName}`),
+    ...videos.slice(0, 10).map((m, k) => `vid${k + 1} (video): ${m.altText || m.fileName}`),
+  ].join("\n");
+  return { images, videos, catalog };
 }
 
 /** Voiceover per scene (sets each scene's real length) + which owner media each scene uses. */
@@ -402,7 +408,7 @@ async function withTempFile<T>(bytes: Uint8Array, ext: string, fn: (path: string
   }
 }
 
-async function startReelRender(b: BrandBrain, item: ContentItem, version: ContentVersion, script: ReelScript, plan: RenderScene[], images: MediaFile[], agentRunId?: string) {
+async function startReelRender(b: BrandBrain, item: ContentItem, version: ContentVersion, script: ReelScript, plan: RenderScene[], images: MediaFile[], agentRunId?: string, reuse?: Map<number, string>) {
   const businessId = b.business.id;
   const videoOn = await hasRealProvider("VIDEO");
   const tier = (await getEntitlements(businessId)).planKey ?? undefined;
@@ -411,7 +417,7 @@ async function startReelRender(b: BrandBrain, item: ContentItem, version: Conten
   // All footage or none: a Reel whose people scenes silently fall back to stills looks broken. Check the
   // video credits for every clip up front and stop with a clear "top up" error instead.
   if (videoOn) {
-    const needed = plan.filter((sc) => sc.source === "ai_video").reduce((a, sc) => a + creditCost("video.second", Math.ceil(sc.durationSec)).amount, 0);
+    const needed = plan.filter((sc, k) => sc.source === "ai_video" && !reuse?.has(k)).reduce((a, sc) => a + creditCost("video.second", Math.ceil(sc.durationSec)).amount, 0);
     const have = (await getCreditBalances(businessId)).VIDEO ?? 0;
     if (needed > have) throw new AppError("INSUFFICIENT_CREDITS", "Not enough VIDEO credits", { details: { type: "VIDEO", needed, have } });
   }
@@ -427,6 +433,12 @@ async function startReelRender(b: BrandBrain, item: ContentItem, version: Conten
         continue;
       }
       if (scene.source !== "ai_video") continue;
+      // An unchanged scene of an edited Reel keeps its footage (no new render, no credits).
+      const kept = reuse?.get(i);
+      if (kept) {
+        jobs.push({ scene: i, kind: "VIDEO", providerKey: "reuse", jobId: "reuse", mediaId: kept });
+        continue;
+      }
       // Start frame: the owner's real photo when there is one, so the AI animates *their* product / place.
       // Only a real camera photo can be a start frame: an animated screenshot turns into fake hands holding fake phones.
       const frame = photos.length ? photos[im++ % photos.length]! : null;
@@ -464,11 +476,12 @@ async function startReelRender(b: BrandBrain, item: ContentItem, version: Conten
     // reel.durationSec stays the planned target (the next regeneration aims for it again); the real length is on the video file.
     data: { hasVoiceover: plan.some((s) => s.voiceMediaId), hasPresenter: plan.some((s) => s.source === "presenter"), renderJobId: jobs.map((j) => j.jobId).join(",").slice(0, 500) || null },
   });
-  if (jobs.length) {
+  if (jobs.some((j) => !j.mediaId)) {
     await dispatch("reel.render", { businessId, contentItemId: item.id, versionId: version.id, startedAt: Date.now(), jobs }, { delayMs: 8000 });
     return { versionId: version.id, mode: "rendering", clips: jobs.length };
   }
-  await dispatch("reel.compose", { businessId, contentItemId: item.id, versionId: version.id, clips: {} });
+  const clips = Object.fromEntries(jobs.filter((j) => j.mediaId).map((j) => [String(j.scene), j.mediaId!]));
+  await dispatch("reel.compose", { businessId, contentItemId: item.id, versionId: version.id, clips });
   return { versionId: version.id, mode: "composing" };
 }
 
@@ -732,6 +745,10 @@ export async function composeReelJob(p: JobPayloads["reel.compose"]) {
       log.error("reel.compose.ffmpeg_missing_fallback", { contentItemId: p.contentItemId });
       video = fallback;
     }
+    // Remember which footage each scene used, so an edit can keep the scenes it does not touch.
+    const withClips = plan.map((sc, i) => (p.clips[String(i)] ? { ...sc, clipMediaId: p.clips[String(i)] } : sc));
+    const v = await prisma.contentVersion.findUnique({ where: { id: p.versionId }, select: { script: true } });
+    await prisma.contentVersion.update({ where: { id: p.versionId }, data: { script: { ...((v?.script ?? {}) as Prisma.JsonObject), render: withClips as unknown as Prisma.InputJsonValue } } });
     await finishReel(p.businessId, p.contentItemId, p.versionId, video, cover);
     return { state: "succeeded", mediaId: video.id };
   } finally {
@@ -745,7 +762,10 @@ async function finishReel(businessId: string, contentItemId: string, versionId: 
     data: [{ versionId, mediaId: video.id, role: "main", position: 0 }, ...(cover ? [{ versionId, mediaId: cover.id, role: "cover", position: 1 }] : [])],
   });
   await prisma.reel.update({ where: { contentItemId }, data: { renderStatus: "SUCCEEDED" } });
-  await submitForApproval(contentItemId, { fromStatus: "GENERATING" });
+  // An edited Reel continues the change-request conversation of the round it came from.
+  const last = await prisma.approval.findFirst({ where: { contentItemId, decision: "CHANGES_REQUESTED" }, orderBy: { createdAt: "desc" }, select: { id: true, versionId: true } });
+  const edited = await prisma.contentVersion.findUnique({ where: { id: versionId }, select: { changeRequest: true } });
+  await submitForApproval(contentItemId, { fromStatus: "GENERATING", previousApprovalId: edited?.changeRequest && last ? last.id : undefined });
   log.info("reel.ready", { businessId, contentItemId });
 }
 
@@ -763,10 +783,11 @@ export async function reviseItem(p: { businessId: string; contentItemId: string;
   await setStatus(item, "GENERATING", { lastError: null });
   try {
     const b = await loadBrandBrain(p.businessId);
+    if (item.type === "REEL") return await reviseReel(b, item, current, p);
     const rev = await reviseContent(b, item, current, p.request);
     const regenerate = p.regenerateVisual || rev.regenerateVisual;
     let mediaLinks = current.media.map((m) => ({ mediaId: m.mediaId, role: m.role, position: m.position }));
-    if (regenerate && item.type !== "REEL") {
+    if (regenerate) {
       const visual = await createVisual(b, item, { visualPrompt: rev.visualPrompt, headline: rev.headline, textOverlay: rev.textOverlay });
       mediaLinks = [{ mediaId: visual.id, role: "main", position: 0 }];
     }
@@ -791,6 +812,60 @@ export async function reviseItem(p: { businessId: string; contentItemId: string;
     await markFailed(item.id, err);
     throw err;
   }
+}
+
+/**
+ * A change request on a Reel edits the Reel itself: the editor rewrites only the scenes asked about (e.g. swaps
+ * a wrong screenshot for the right one), the narration is re-recorded, unchanged footage is reused, and the
+ * Reel is re-rendered. The owner gets the new version for approval when it is ready.
+ */
+async function reviseReel(b: BrandBrain, item: ContentItem, current: NonNullable<Awaited<ReturnType<typeof latestVersion>>>, p: { businessId: string; contentItemId: string; approvalId?: string; request: string }) {
+  const { images, videos, catalog } = await reelPool(p.businessId, current);
+  const rev = await reviseReelScript(b, item, current, p.request, catalog);
+  const old = (current.script ?? {}) as { scenes?: { visual?: string; source?: string }[]; render?: RenderScene[]; music?: string; musicMediaId?: string };
+  const version = await prisma.contentVersion.create({
+    data: {
+      contentItemId: item.id, number: current.number + 1, hook: rev.hook, caption: rev.caption, cta: rev.cta,
+      hashtags: rev.hashtags.map((h) => h.replace(/^#/, "")), headline: current.headline, textOverlay: rev.scenes.map((s) => s.overlay).join(" | "),
+      visualPrompt: rev.thumbnailPrompt, createdBy: "AI", changeRequest: p.request, changeSummary: rev.changeSummary,
+      script: {
+        scenes: rev.scenes, voiceover: rev.voiceoverScript, subtitles: rev.subtitles, music: rev.musicSuggestion, durationSec: rev.durationSec,
+        // Same music brief → same music track.
+        ...(old.musicMediaId && old.music === rev.musicSuggestion ? { musicMediaId: old.musicMediaId } : {}),
+      } as Prisma.InputJsonValue,
+    },
+  });
+  await prisma.contentItem.update({ where: { id: item.id }, data: { currentVersionId: version.id } });
+  if (p.approvalId) {
+    await prisma.approvalMessage.create({ data: { approvalId: p.approvalId, author: "AI", body: rev.replyToOwner, meta: { versionId: version.id, changeSummary: rev.changeSummary } } });
+  }
+  // Only the caption/hashtags changed → same video, no re-render.
+  const sameFilm = JSON.stringify((old.scenes ?? []).map((x) => ({ ...x }))) === JSON.stringify(rev.scenes);
+  if (sameFilm && current.media.length) {
+    await prisma.contentMedia.createMany({ data: current.media.map((m) => ({ versionId: version.id, mediaId: m.mediaId, role: m.role, position: m.position })) });
+    await prisma.contentVersion.update({ where: { id: version.id }, data: { script: { ...(version.script as Prisma.JsonObject), render: (old.render ?? []) as unknown as Prisma.InputJsonValue } } });
+    await submitForApproval(item.id, { fromStatus: "GENERATING", previousApprovalId: p.approvalId });
+    return { versionId: version.id };
+  }
+  await prisma.reel.update({ where: { contentItemId: item.id }, data: { renderStatus: "RUNNING" } });
+  // Footage of the previous version, by the shot it shows: an unchanged shot keeps its clip.
+  const clipByVisual = new Map<string, string>();
+  // Older versions didn't record their clips: fall back to the latest clip file rendered for that scene index.
+  const files = await prisma.mediaFile.findMany({ where: { businessId: p.businessId, fileName: { startsWith: `reel-${item.id}-scene-` }, deletedAt: null }, orderBy: { createdAt: "desc" }, select: { id: true, fileName: true } });
+  const latestClip = (k: number) => files.find((f) => Number(/scene-(\d+)/.exec(f.fileName)?.[1]) === k)?.id;
+  for (const [k, sc] of (old.scenes ?? []).entries()) {
+    const clip = old.render?.[k]?.clipMediaId ?? latestClip(k);
+    if (clip && sc.visual && sc.source === "ai_video") clipByVisual.set(sc.visual, clip);
+  }
+  const reuse = new Map<number, string>();
+  for (const [i, sc] of rev.scenes.entries()) {
+    const clip = sc.source === "ai_video" ? clipByVisual.get(sc.visual) : undefined;
+    if (clip) reuse.set(i, clip);
+  }
+  const reelRow = await prisma.reel.findUnique({ where: { contentItemId: item.id }, select: { durationSec: true } });
+  const targetSec = reelRow?.durationSec && reelRow.durationSec >= 10 ? Math.min(90, reelRow.durationSec) : DEFAULT_REEL_SEC;
+  const plan = await planScenes(b, item, rev, targetSec, videos, images);
+  return startReelRender(b, item, version, rev, plan, images, undefined, reuse);
 }
 
 export { log as productionLog };
