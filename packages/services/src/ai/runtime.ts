@@ -36,11 +36,12 @@ const ENV_KEYS: Partial<Record<string, string | undefined>> = {
   "gemini-omni": process.env.GEMINI_API_KEY,
   heygen: process.env.HEYGEN_API_KEY,
   elevenlabs: process.env.ELEVENLABS_API_KEY,
+  "gemini-voice": process.env.GEMINI_API_KEY,
 };
 
 // Insertion order = fallback order for env-configured providers of the same kind. Gemini Omni first for video:
 // in testing it was ~8× faster than Higgsfield Seedance, cheaper per second and followed the prompt more closely.
-const ENV_KIND: Record<string, AIKind> = { anthropic: "TEXT", "openai-image": "IMAGE", "gemini-omni": "VIDEO", higgsfield: "VIDEO", heygen: "PRESENTER", elevenlabs: "VOICE" };
+const ENV_KIND: Record<string, AIKind> = { anthropic: "TEXT", "openai-image": "IMAGE", "gemini-omni": "VIDEO", higgsfield: "VIDEO", heygen: "PRESENTER", elevenlabs: "VOICE", "gemini-voice": "VOICE" };
 const ENV_MODEL: Record<string, string | undefined> = { higgsfield: process.env.HIGGSFIELD_MODEL || undefined, "gemini-omni": process.env.GEMINI_VIDEO_MODEL || undefined };
 
 /** Optional vendor settings from env (the Admin Panel's JSON config takes precedence when a DB row exists). */

@@ -127,6 +127,8 @@ export interface VoiceRequest {
   gender?: "female" | "male";
   /** Also return when each character is spoken (one natural take can then be cut per scene). */
   timestamps?: boolean;
+  /** Delivery direction for vendors that take one (accent / dialect / mood), e.g. Gemini TTS. */
+  style?: string;
 }
 
 /** Per-character timing of a synthesized take (same length arrays). */

@@ -66,6 +66,30 @@ export async function cutAudio(input: string, fromSec: number, toSec: number, ou
   await run(["-v", "error", "-y", "-ss", fromSec.toFixed(3), "-to", toSec.toFixed(3), "-i", input, "-c:a", "libmp3lame", "-b:a", "160k", out], 60_000);
 }
 
+/** Pauses in a voice take: [start, end] of every stretch quieter than -35 dB for at least `minSec`. */
+export async function silences(path: string, minSec = 0.22): Promise<[number, number][]> {
+  let stderr = "";
+  try {
+    const r = await run(["-hide_banner", "-i", path, "-af", `silencedetect=noise=-35dB:d=${minSec}`, "-f", "null", "-"], 60_000);
+    stderr = r.stderr;
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    stderr = (err as { stderr?: string }).stderr ?? "";
+  }
+  const out: [number, number][] = [];
+  let start: number | null = null;
+  for (const line of stderr.split("\n")) {
+    const a = /silence_start: (-?[\d.]+)/.exec(line);
+    const b = /silence_end: ([\d.]+)/.exec(line);
+    if (a) start = Math.max(0, Number(a[1]));
+    if (b && start !== null) {
+      out.push([start, Number(b[1])]);
+      start = null;
+    }
+  }
+  return out;
+}
+
 /** A soft built-in transition swoosh (filtered pink noise with a quick swell), used when no vendor SFX exists. */
 export async function synthWhoosh(out: string): Promise<void> {
   await run(["-v", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=d=0.7:c=pink:r=44100:a=0.6", "-af", "highpass=f=500,lowpass=f=6000,afade=t=in:st=0:d=0.32:curve=qsin,afade=t=out:st=0.32:d=0.38:curve=qsin,volume=0.5", "-ac", "2", out], 30_000);

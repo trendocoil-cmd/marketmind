@@ -176,6 +176,7 @@ export function elevenLabsVoice(cfg: ProviderRuntimeConfig): VoiceProvider {
     displayName: "ElevenLabs",
     async synthesize(req) {
       if (!apiKey) throw new AppError("AI_NO_PROVIDER", "ElevenLabs has no API key");
+      if (req.voiceId?.startsWith("gemini:")) throw new AppError("AI_NO_PROVIDER", "Not an ElevenLabs voice");
       const voiceId = req.voiceId ?? voices[`${req.language}_${req.gender ?? "female"}`] ?? voices.default;
       if (!voiceId) throw new AppError("AI_NO_PROVIDER", "No ElevenLabs voice configured (config.voices)");
       const useModel = req.language === "he" && !HEBREW_TTS_MODELS.has(model) ? "eleven_v3" : model;
@@ -229,6 +230,47 @@ async function audioAsset(apiKey: string | undefined, url: string, body: Record<
   return { audio: { data: new Uint8Array(await res.arrayBuffer()), mimeType: "audio/mpeg" }, usage: { units, model } };
 }
 
+// ───────────── Voice + music: Google Gemini TTS / Lyria (Gemini API) ─────────────
+
+const GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models";
+
+async function geminiAudio(apiKey: string | undefined, model: string, body: Record<string, unknown>, timeoutMs: number): Promise<{ data: Uint8Array; mimeType: string }> {
+  if (!apiKey) throw new AppError("AI_NO_PROVIDER", "Gemini has no API key");
+  const res = await fetch(`${GEMINI_API}/${model}:generateContent`, { method: "POST", headers: { "x-goog-api-key": apiKey, "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
+  if (!res.ok) throw new AppError("AI_PROVIDER_ERROR", `Gemini ${model} ${res.status}`, { retryable: res.status === 429 || res.status >= 500 });
+  const j = (await res.json()) as { candidates?: { content?: { parts?: { inlineData?: { data: string; mimeType: string } }[] } }[] };
+  const part = j.candidates?.[0]?.content?.parts?.find((x) => x.inlineData)?.inlineData;
+  if (!part) throw new AppError("AI_PROVIDER_ERROR", `Gemini ${model} returned no audio`);
+  return { data: new Uint8Array(Buffer.from(part.data, "base64")), mimeType: part.mimeType.includes("wav") || part.mimeType.includes("L16") ? "audio/wav" : part.mimeType };
+}
+
+/**
+ * Gemini TTS (voices "gemini:<Name>", directed by a natural-language style: accent, dialect, mood) and Lyria music.
+ * No character timing: the Reel pipeline cuts its takes at detected pauses instead.
+ */
+export function geminiVoice(cfg: ProviderRuntimeConfig): VoiceProvider {
+  const apiKey = cfg.apiKey || process.env.GEMINI_API_KEY;
+  const ttsModel = cfg.model || "gemini-3.8-flash-tts";
+  const musicModel = (cfg.config?.musicModel as string | undefined) || "lyria-3.5";
+  return {
+    key: "gemini-voice",
+    displayName: "Google Gemini TTS / Lyria",
+    async synthesize(req) {
+      const name = req.voiceId?.startsWith("gemini:") ? req.voiceId.slice(7) : req.gender === "male" ? "Achird" : "Kore";
+      const direction = req.style ? `${req.style}\n\n` : "";
+      const audio = await geminiAudio(apiKey, ttsModel, {
+        contents: [{ parts: [{ text: `${direction}${req.text}` }] }],
+        generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: name } } } },
+      }, 180_000);
+      return { audio, usage: { units: req.text.length, model: ttsModel } };
+    },
+    async music(req) {
+      const audio = await geminiAudio(apiKey, musicModel, { contents: [{ parts: [{ text: `About ${Math.round(req.durationSec)} seconds. ${req.prompt}` }] }] }, 200_000);
+      return { audio, usage: { units: Math.ceil(req.durationSec), model: musicModel } };
+    },
+  };
+}
+
 let registered = false;
 
 export function registerAdapters() {
@@ -237,6 +279,7 @@ export function registerAdapters() {
   registerProvider("TEXT", "anthropic", anthropicText);
   registerProvider("IMAGE", "openai-image", openAiImage);
   registerProvider("VOICE", "elevenlabs", elevenLabsVoice);
+  registerProvider("VOICE", "gemini-voice", geminiVoice);
   registerProvider("VIDEO", "higgsfield", higgsfieldVideo);
   registerProvider("VIDEO", "gemini-omni", geminiOmniVideo);
   registerProvider("PRESENTER", "heygen", heygenPresenter);
@@ -250,6 +293,9 @@ export const ADAPTER_CATALOG = {
     { key: "higgsfield", name: "Higgsfield — Kling 3.0 / Seedance 2.5 / MiniMax H3 (key = KEY_ID:KEY_SECRET; model = endpoint path)", defaultModel: "/bytedance/seedance-2.5/image-to-video", costUnit: "second" },
     { key: "gemini-omni", name: "Google Gemini Omni (Gemini API)", defaultModel: "gemini-omni-1.2-flash", costUnit: "second" },
   ],
-  VOICE: [{ key: "elevenlabs", name: "ElevenLabs", defaultModel: "eleven_v3", costUnit: "1k_chars" }],
+  VOICE: [
+    { key: "elevenlabs", name: "ElevenLabs", defaultModel: "eleven_v3", costUnit: "1k_chars" },
+    { key: "gemini-voice", name: "Google Gemini TTS + Lyria music (Gemini API)", defaultModel: "gemini-3.8-flash-tts", costUnit: "1k_chars" },
+  ],
   PRESENTER: [{ key: "heygen", name: "HeyGen (config: avatarId, voices{he,en,ar})", defaultModel: "", costUnit: "request" }],
 } as const;

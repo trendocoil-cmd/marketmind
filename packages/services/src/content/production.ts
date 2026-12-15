@@ -4,13 +4,13 @@ import { join } from "node:path";
 import { AppError, assertTransition, canTransition, createLogger, resolveSpeaker, type ContentStatus, type JobPayloads, type ReelSceneJob } from "@marketmind/core";
 import { prisma, type ContentItem, type ContentVersion, type MediaFile, type Prisma } from "@marketmind/db";
 import { generateAudioAsset, generateImages, hasRealProvider, pollPresenter, pollVideo, submitPresenter, submitVideo, synthesizeVoice } from "../ai/runtime";
-import { assertBrandReady, loadBrandBrain, type BrandBrain } from "../agents/brand";
+import { assertBrandReady, loadBrandBrain, spokenDialect, type BrandBrain } from "../agents/brand";
 import { aspectFor, reviseContent, writePostCopy, writeReelScript, type PostCopy, type ReelScript } from "../agents/creative";
 import { withAgentRun } from "../agents/run";
 import { assertCanCreate, creditCost, getEntitlements, refundCredits } from "../entitlements";
 import { dispatch } from "../jobs/dispatch";
 import { brandSurface, mediaUrl, readMediaBytes, renderBrandCard, saveGenerated, saveUpload } from "../media";
-import { composeReel, cutAudio, extractCover, mediaDuration, renderScreenScene, synthWhoosh, toPng, type ComposeScene } from "./compose";
+import { composeReel, cutAudio, extractCover, mediaDuration, renderScreenScene, silences, synthWhoosh, toPng, type ComposeScene } from "./compose";
 import { notify } from "../notifications";
 import { describeMedia, mediaView } from "./media-insight";
 import { submitForApproval } from "./workflow";
@@ -295,7 +295,8 @@ async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, 
   // then cut at the pauses between scenes. Each scene lasts exactly as long as its part of the take.
   const ctx = { businessId: b.business.id, agent: "REEL_CREATOR" as const, operation: "reel.voice", agentRunId };
   try {
-    const cuts = await narrateOneTake(ctx, script.scenes.map((s) => s.voiceover), { language: b.locale, voiceId: speaker.voiceId, gender: speaker.gender });
+    const style = `Voice direction: speak ${spokenDialect(b)}, with a natural local accent from the first word to the last. One real person talking to a friend: relaxed, warm and sincere, natural pauses between the lines; not an advertisement, not read aloud, not formal. Say only the lines below; delivery tags in [brackets] are directions, not words.`;
+    const cuts = await narrateOneTake(ctx, script.scenes.map((s) => s.voiceover), { language: b.locale, voiceId: speaker.voiceId, gender: speaker.gender, style });
     for (const [i, c] of cuts.entries()) {
       if (!c) continue;
       const file = await saveGenerated(b.business.id, { data: c.bytes, mimeType: "audio/mpeg" }, `reel-${item.id}-voice-${i}`, ["reel", "voice"]);
@@ -316,24 +317,35 @@ async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, 
  * scene. Cut points sit halfway through the pause between two lines, so every clip starts and ends in silence.
  * Scenes with no line get null.
  */
-async function narrateOneTake(ctx: Parameters<typeof synthesizeVoice>[0], lines: string[], voice: { language: BrandBrain["locale"]; voiceId?: string; gender?: "female" | "male" }): Promise<({ bytes: Uint8Array; len: number } | null)[]> {
+async function narrateOneTake(ctx: Parameters<typeof synthesizeVoice>[0], lines: string[], voice: { language: BrandBrain["locale"]; voiceId?: string; gender?: "female" | "male"; style?: string }): Promise<({ bytes: Uint8Array; len: number } | null)[]> {
   let text = "";
   const ranges: ([number, number] | null)[] = lines.map((raw) => {
     const l = raw.trim().replace(/\s+/g, " ");
     if (!l) return null;
-    if (text) text += " ";
+    if (text) text += "\n";
     const start = text.length;
     text += l;
     return [start, text.length - 1];
   });
   if (!text) return lines.map(() => null);
-  const { audio, alignment } = await synthesizeVoice(ctx, { text: text.slice(0, 4800), language: voice.language as "he" | "en" | "ar", voiceId: voice.voiceId, gender: voice.gender, timestamps: true });
-  return withTempFile(audio.data!, ".mp3", async (take) => {
+  const { audio, alignment } = await synthesizeVoice(ctx, { text: text.slice(0, 4800), language: voice.language as "he" | "en" | "ar", voiceId: voice.voiceId, gender: voice.gender, style: voice.style, timestamps: true });
+  return withTempFile(audio.data!, audio.mimeType.includes("wav") ? ".wav" : ".mp3", async (take) => {
     const total = (await mediaDuration(take)) ?? 0;
     const n = alignment?.characters.length ?? 0;
+    // Without character timing (e.g. Gemini TTS): estimate each position by text share, then snap every boundary
+    // to the nearest real pause so no cut lands inside a word.
+    const pauses = !alignment || !n ? await silences(take) : [];
+    const snap = (sec: number) => {
+      let best: number | null = null;
+      for (const [a, b] of pauses) {
+        const mid = (a + b) / 2;
+        if (Math.abs(mid - sec) < 2.5 && (best === null || Math.abs(mid - sec) < Math.abs(best - sec))) best = mid;
+      }
+      return best ?? sec;
+    };
     // Alignment is per input character; if the vendor normalised the text, map positions proportionally.
     const at = (idx: number, which: "startSec" | "endSec") => {
-      if (!alignment || !n) return (idx / text.length) * total;
+      if (!alignment || !n) return snap((idx / text.length) * total);
       const k = Math.min(n - 1, Math.round((idx * (n - 1)) / Math.max(1, text.length - 1)));
       return alignment[which][k] ?? 0;
     };
