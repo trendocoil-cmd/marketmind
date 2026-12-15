@@ -69,7 +69,7 @@ export const handlers: { [N in JobName]: Handler<N> } = {
   "instagram.audit": h(async (d) => runInstagramAudit(d.businessId, d.agentRunId)),
   "competitor.research": h(async (d) => runCompetitorResearch(d.businessId, d.agentRunId)),
   "brand.autofill": h(async (d) => {
-    await runBrandAutofill(d.businessId, d.agentRunId);
+    await runBrandAutofill(d.businessId, d.agentRunId, { replace: d.replace });
   }),
   "onboarding.firstPlan": h(async (d) => {
     const plan = await runFirstPlan(d.businessId, d.agentRunId);

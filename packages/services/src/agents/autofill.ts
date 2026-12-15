@@ -56,15 +56,20 @@ export type AutofillResult = z.infer<typeof AutofillSchema>;
 
 const MAX_RUNS_PER_DAY = 4;
 
-/** Queue an auto-fill run (rate-limited per business: it calls web search and a large model). */
-export async function startBrandAutofill(businessId: string): Promise<string> {
+/**
+ * Queue an auto-fill run (rate-limited per business: it calls web search and a large model).
+ * replace: redo the Brand Brain from the website even where fields are filled (e.g. the business changed);
+ * fields the new scan finds nothing for are kept, and an existing logo is never replaced.
+ */
+export async function startBrandAutofill(businessId: string, opts: { replace?: boolean } = {}): Promise<string> {
   const since = new Date(Date.now() - 24 * 3600_000);
   const recent = await prisma.agentRun.findMany({ where: { businessId, agent: "BRAND_MANAGER", createdAt: { gte: since } }, select: { status: true, input: true } });
   const mine = recent.filter((r) => (r.input as { kind?: string } | null)?.kind === "autofill");
   if (mine.some((r) => r.status === "QUEUED" || r.status === "RUNNING")) throw new AppError("CONFLICT", "Auto-fill is already running");
   if (mine.length >= MAX_RUNS_PER_DAY) throw new AppError("RATE_LIMITED", "Auto-fill limit reached for today");
-  const run = await createAgentRun(businessId, "BRAND_MANAGER", { kind: "autofill" });
-  await dispatch("brand.autofill", { businessId, agentRunId: run.id }, { priority: 1 });
+  const replace = Boolean(opts.replace);
+  const run = await createAgentRun(businessId, "BRAND_MANAGER", { kind: "autofill", replace });
+  await dispatch("brand.autofill", { businessId, agentRunId: run.id, replace }, { priority: 1 });
   return run.id;
 }
 
@@ -257,7 +262,13 @@ export function mergeAutofill(p: BusinessProfile | null, r: AutofillResult, extr
 
 // ───────────── Agent ─────────────
 
-export async function runBrandAutofill(businessId: string, agentRunId?: string) {
+/** In replace mode, drop what the new scan left empty so it doesn't wipe the owner's existing values. */
+function nonEmpty(u: Prisma.BusinessProfileUpdateInput): Prisma.BusinessProfileUpdateInput {
+  return Object.fromEntries(Object.entries(u).filter(([, v]) => v != null && !(typeof v === "string" && !v.trim()) && !(Array.isArray(v) && v.length === 0)));
+}
+
+export async function runBrandAutofill(businessId: string, agentRunId?: string, opts: { replace?: boolean } = {}) {
+  const replace = Boolean(opts.replace);
   return withAgentRun(agentRunId, async (progress) => {
     const business = await prisma.business.findUnique({ where: { id: businessId }, include: { profile: true } });
     if (!business) throw new AppError("NOT_FOUND", "Business not found");
@@ -286,9 +297,10 @@ export async function runBrandAutofill(businessId: string, agentRunId?: string) 
     await progress("Researching your business online...");
     const products = Array.isArray(profile?.products) ? (profile.products as { name?: string; description?: string }[]).map((x) => [x.name, x.description].filter(Boolean).join(" — ")).filter(Boolean) : [];
     const facts = {
-      name: business.name, category: business.category === "other" ? null : business.category, description: business.description, city: business.city, serviceArea: business.serviceArea,
-      country: business.country, website: site?.url ?? business.website, products: products.slice(0, 20),
-      ownerUsps: profile?.uniqueSellingPoints ?? [],
+      // Replace mode: the old description/products may belong to what the business used to be; trust the website instead.
+      name: business.name, category: business.category === "other" ? null : business.category, description: replace ? null : business.description, city: business.city, serviceArea: business.serviceArea,
+      country: business.country, website: site?.url ?? business.website, products: replace ? [] : products.slice(0, 20),
+      ownerUsps: replace ? [] : profile?.uniqueSellingPoints ?? [],
     };
     const siteBlock = site
       ? `<website url="${site.url}">
@@ -331,13 +343,13 @@ Search the web for this business (by name${business.city ? ` + ${business.city}`
 
     await progress("Filling in your Brand Brain...");
     const fresh = await prisma.businessProfile.findUnique({ where: { businessId } }); // the owner may have saved meanwhile
-    const update = mergeAutofill(fresh, data, { fonts: site?.fonts ?? [] });
-    if (emptyText(fresh?.aiSummary) && data.summary.trim()) update.aiSummary = data.summary.trim().slice(0, 1200);
+    const update = replace ? nonEmpty(mergeAutofill(null, data, { fonts: site?.fonts ?? [] })) : mergeAutofill(fresh, data, { fonts: site?.fonts ?? [] });
+    if ((replace || emptyText(fresh?.aiSummary)) && data.summary.trim()) update.aiSummary = data.summary.trim().slice(0, 1200);
     // What the business does and sells, only when found in a real source (its website / the web), never invented.
     const grounded = Boolean(site) || clean(data.sources, 8, 300).length > 0;
     const freshBiz = await prisma.business.findUniqueOrThrow({ where: { id: businessId }, select: { description: true } });
-    const hasOffer = [fresh?.products, fresh?.services].some((x) => Array.isArray(x) && x.length > 0);
-    if (grounded && emptyText(freshBiz.description) && data.businessDescription.trim().length >= 20) {
+    const hasOffer = !replace && [fresh?.products, fresh?.services].some((x) => Array.isArray(x) && x.length > 0);
+    if (grounded && (replace || emptyText(freshBiz.description)) && data.businessDescription.trim().length >= 20) {
       await prisma.business.update({ where: { id: businessId }, data: { description: data.businessDescription.trim().slice(0, 2000) } });
           }
     if (grounded && !hasOffer) {

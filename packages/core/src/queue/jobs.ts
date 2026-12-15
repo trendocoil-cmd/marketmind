@@ -32,7 +32,7 @@ export interface JobPayloads {
   "strategy.monthly": { businessId: string; month: string; agentRunId: string };
   "calendar.generate": { businessId: string; strategyId: string; agentRunId: string };
   "onboarding.firstPlan": { businessId: string; agentRunId: string };
-  "brand.autofill": { businessId: string; agentRunId: string };
+  "brand.autofill": { businessId: string; agentRunId: string; replace?: boolean };
   "instagram.audit": { businessId: string; agentRunId: string };
   "competitor.research": { businessId: string; agentRunId: string };
   "content.generatePost": { businessId: string; contentItemId: string; agentRunId?: string };

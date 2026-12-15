@@ -158,10 +158,10 @@ export const saveBrandStep = formAction(
 );
 
 /** "Auto-fill with AI" button (onboarding + Settings → Brand Brain). Returns the run id to poll. */
-export const startAutofill = action(z.object({}), async () => {
+export const startAutofill = action(z.object({ replace: z.boolean().optional() }), async ({ replace }) => {
   const m = await onboardingCtx();
   if (!m.business) throw new AppError("NOT_FOUND");
-  return { runId: await startBrandAutofill(m.business.id) };
+  return { runId: await startBrandAutofill(m.business.id, { replace }) };
 });
 
 export async function nextStep(from: number) {

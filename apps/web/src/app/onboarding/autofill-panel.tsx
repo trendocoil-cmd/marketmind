@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, CheckCircle2, Loader2, Sparkles } from "lucide-react";
+import { AlertCircle, CheckCircle2, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
@@ -66,10 +66,11 @@ export function AutofillPanel({ t, run }: { t: T; run: { id: string; status: str
     return () => { alive = false; clearInterval(id); };
   }, [runId, active, router]);
 
-  const begin = () =>
+  const begin = (replace = false) =>
     start(async () => {
+      if (replace && !window.confirm(t.replaceConfirm)) return;
       setError(null);
-      const r = await startAutofill({});
+      const r = await startAutofill({ replace });
       if (!r.ok) return setError(r.error);
       watched.current = true;
       setRunId(r.data.runId);
@@ -93,10 +94,18 @@ export function AutofillPanel({ t, run }: { t: T; run: { id: string; status: str
           <Button type="button" variant="primary" onClick={() => { setWaiting(false); typed.current = false; router.refresh(); }} className="shrink-0">{t.show}</Button>
         )}
         {!active && !waiting && (
-          <Button type="button" variant={status === "idle" || status === "FAILED" ? "primary" : "secondary"} onClick={begin} disabled={pending} className="shrink-0">
-            {pending ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
-            {status === "idle" ? t.cta : t.again}
-          </Button>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            {status !== "idle" && (
+              <Button type="button" variant="ghost" onClick={() => begin(true)} disabled={pending}>
+                <RefreshCw className="size-4" />
+                {t.replace}
+              </Button>
+            )}
+            <Button type="button" variant={status === "idle" || status === "FAILED" ? "primary" : "secondary"} onClick={() => begin()} disabled={pending}>
+              {pending ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
+              {status === "idle" ? t.cta : t.again}
+            </Button>
+          </div>
         )}
       </div>
     </section>
