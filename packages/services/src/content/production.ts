@@ -204,8 +204,10 @@ export async function generateReel(businessId: string, contentItemId: string, ag
       const b = await loadBrandBrain(businessId);
       const seed = await latestVersion(contentItemId);
       const media = await brandMedia(businessId);
-      const seedVideos = seed?.media.filter((m) => m.media.kind === "VIDEO").map((m) => m.media) ?? [];
-      const seedImages = seed?.media.filter((m) => m.media.kind === "IMAGE").map((m) => m.media) ?? [];
+      // Only real media the owner attached; a previous version's AI output (the old Reel, its cover) is never a scene.
+      const seedReal = seed?.media.filter((m) => m.media.source !== "GENERATED" && !m.media.deletedAt && !m.media.tags.includes("logo")).map((m) => m.media) ?? [];
+      const seedVideos = seedReal.filter((m) => m.kind === "VIDEO");
+      const seedImages = seedReal.filter((m) => m.kind === "IMAGE");
       const videos = [...seedVideos, ...media.videos];
       const images = [...seedImages, ...media.productImages, ...media.businessImages];
       const targetSec = item.reel?.durationSec && item.reel.durationSec >= 10 ? Math.min(90, item.reel.durationSec) : DEFAULT_REEL_SEC;
