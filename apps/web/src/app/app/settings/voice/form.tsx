@@ -14,7 +14,7 @@ import { saveSpeakerAction } from "../actions";
 type T = Messages<"settings">["voice"];
 type D = { speakerGender: SpeakerGender; voiceFemaleId: string; voiceMaleId: string; presenterFemaleId: string; presenterMaleId: string };
 
-const voiceSrc = (id: string, lang: Locale) => `/previews/voices/${id}-${lang}.mp3`;
+const voiceSrc = (id: string, lang: Locale) => `/previews/voices/${encodeURIComponent(id.replace(":", "-"))}-${lang}.mp3`;
 const presenterSrc = (id: string, ext: "mp4" | "jpg") => `/previews/presenters/${id}.${ext}`;
 
 export function SpeakerForm(props: { t: T; d: D; save: string; saved: string; previewLang: Locale; voices: readonly VoiceOption[]; presenters: readonly PresenterOption[] }) {

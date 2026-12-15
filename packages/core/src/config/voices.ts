@@ -14,12 +14,11 @@ export const VOICE_OPTIONS: readonly VoiceOption[] = [
   { id: "DwEX1bYIaaaG9Hn19vOi", name: "Maya", gender: "female" },
   { id: "nuuc5IxOF8nXjwigOQWK", name: "Shani", gender: "female" },
   { id: "ZiofZHcEBTn5sRySe5h8", name: "Nimrod", gender: "male" },
-  // Arabic: local Levantine / Palestinian speakers (ElevenLabs voice library). The multilingual voices read
-  // Arabic with an Egyptian-sounding accent, which is wrong for a business in Israel / the Levant.
+  // Arabic (chosen by ear for '48 Arabic): Gemini voices are directed to the business's dialect on every take;
+  // Salma is a native Levantine ElevenLabs voice. The multilingual voices above sounded Egyptian in Arabic.
+  { id: "gemini:Leda", name: "Leda", gender: "female", lang: "ar" },
   { id: "a1KZUXKFVFDOb33I1uqr", name: "Salma", gender: "female", lang: "ar" },
-  { id: "zAHOVUiYXuxggpSljiCQ", name: "Laloosh", gender: "female", lang: "ar" },
-  { id: "drMurExmkWVIH5nW8snR", name: "Khaled", gender: "male", lang: "ar" },
-  { id: "8sSDN08XkFeN2zqNwCZk", name: "Odai", gender: "male", lang: "ar" },
+  { id: "gemini:Charon", name: "Charon", gender: "male", lang: "ar" },
 ];
 
 /** The voices offered for content in `lang`: its native voices when there are some, the multilingual set otherwise. */
