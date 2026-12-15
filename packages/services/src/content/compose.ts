@@ -68,6 +68,12 @@ export async function cutAudio(input: string, fromSec: number, toSec: number, ou
   await run(["-v", "error", "-y", "-ss", fromSec.toFixed(3), "-to", toSec.toFixed(3), "-i", input, "-c:a", "libmp3lame", "-b:a", "160k", out], 60_000);
 }
 
+/** Plays a finished video slightly faster (picture and sound together). */
+export async function speedVideo(input: string, out: string, factor: number): Promise<void> {
+  const f = Math.min(1.08, Math.max(1, factor)).toFixed(4);
+  await run(["-v", "error", "-y", "-i", input, "-filter_complex", `[0:v]setpts=PTS/${f}[v];[0:a]atempo=${f}[a]`, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out], 300_000);
+}
+
 /** Plays a voice clip slightly faster (factor ≤ 1.15 keeps it natural); returns mp3 bytes. */
 export async function speedAudio(bytes: Uint8Array, factor: number): Promise<Uint8Array> {
   const dir = await mkdtemp(join(tmpdir(), "mm-tempo-"));

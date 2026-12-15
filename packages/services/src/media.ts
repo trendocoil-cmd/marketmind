@@ -163,7 +163,7 @@ export function brandSurface(colors: string[]): { accent: string; surface: strin
  * Used when no image provider is configured, for text/claim slides in Reels, and as the Reel end card
  * (`logo` = the business's real logo, `cta` = a pill button, `sub` = e.g. the website).
  */
-export async function renderBrandCard(opts: { headline: string; sub?: string; cta?: string; logo?: Uint8Array; businessName: string; colors: string[]; aspectRatio: keyof typeof SIZES; rtl: boolean }): Promise<Uint8Array> {
+export async function renderBrandCard(opts: { headline: string; sub?: string; cta?: string; logo?: Uint8Array; businessName: string; colors: string[]; aspectRatio: keyof typeof SIZES; rtl: boolean; background?: string }): Promise<Uint8Array> {
   opts = { ...opts, headline: westernDigits(opts.headline), sub: opts.sub && westernDigits(opts.sub), cta: opts.cta && westernDigits(opts.cta) };
   const [w, h] = SIZES[opts.aspectRatio];
   // Accent: the brand's most saturated/darker colour; surface: its light tint when it has one, else near-white.
@@ -183,7 +183,7 @@ export async function renderBrandCard(opts: { headline: string; sub?: string; ct
   const ctaW = opts.cta ? Math.min(w - 160, 120 + Math.round(opts.cta.length * ctaSize * 0.56)) : 0;
   const ctaY = startY + blockH + 150;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-  <rect width="${w}" height="${h}" fill="${end ? "#ffffff" : surface}"/>
+  <rect width="${w}" height="${h}" fill="${end ? (opts.background ?? "#ffffff") : surface}"/>
   <rect x="${x - 60}" y="${startY - fontSize - 70}" width="120" height="12" rx="6" fill="${accent}"/>
   <g font-family="${font}" text-anchor="middle" ${dir}>
     ${lines.map((l, i) => `<text x="${x}" y="${startY + i * lh}" font-size="${fontSize}" font-weight="800" fill="${ink}">${escapeXml(l)}</text>`).join("\n    ")}

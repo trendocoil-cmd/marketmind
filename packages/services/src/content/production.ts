@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { z } from "zod";
 import { join } from "node:path";
@@ -11,7 +11,7 @@ import { withAgentRun } from "../agents/run";
 import { assertCanCreate, creditCost, getCreditBalances, getEntitlements, refundCredits } from "../entitlements";
 import { dispatch } from "../jobs/dispatch";
 import { brandSurface, mediaUrl, readMediaBytes, renderBrandCard, saveGenerated, saveUpload } from "../media";
-import { composeReel, cutAudio, speedAudio, extractCover, mediaDuration, renderScreenScene, silences, synthWhoosh, toPng, type ComposeScene } from "./compose";
+import { composeReel, cutAudio, speedAudio, speedVideo, extractCover, mediaDuration, renderScreenScene, silences, synthWhoosh, toPng, type ComposeScene } from "./compose";
 import { notify } from "../notifications";
 import { brandLook, describeMedia, mediaView } from "./media-insight";
 import { hasDigits, westernDigits } from "./digits";
@@ -752,6 +752,7 @@ export async function composeReelJob(p: JobPayloads["reel.compose"]) {
           sub: s.endCard ? site : undefined,
           logo: s.endCard ? logoPng : undefined,
           businessName: b.business.name, colors, aspectRatio: "9:16", rtl: b.locale !== "en",
+          background: s.endCard ? (look ??= await brandLook(b.business.id).catch(() => null))?.base : undefined,
         }));
       }
       let voicePath: string | undefined;
@@ -778,7 +779,16 @@ export async function composeReelJob(p: JobPayloads["reel.compose"]) {
     try {
       const total = scenes.reduce((a, x) => a + x.durationSec, 0);
       const { musicPath, whooshPath } = await reelSound(b, p, workDir, total);
-      const { durationSec } = await composeReel({ scenes, workDir, outPath, logoPath, rtl: b.locale !== "en", accent: b.profile?.brandColors?.[0], musicPath, whooshPath });
+      let { durationSec } = await composeReel({ scenes, workDir, outPath, logoPath, rtl: b.locale !== "en", accent: b.profile?.brandColors?.[0], musicPath, whooshPath });
+      // The planned length is a hard ceiling: a cut that still runs a little long plays up to 8% faster.
+      const ceiling = reel?.durationSec && reel.durationSec >= 10 ? reel.durationSec : DEFAULT_REEL_SEC;
+      if (durationSec > ceiling + 0.2) {
+        const factor = Math.min(1.08, durationSec / ceiling);
+        const fast = join(workDir, "final-fast.mp4");
+        await speedVideo(outPath, fast, factor);
+        await rename(fast, outPath);
+        durationSec = Math.round((durationSec / factor) * 10) / 10;
+      }
       video = await saveUpload({ businessId: p.businessId, fileName: `reel-${p.contentItemId}.mp4`, declaredMime: "video/mp4", bytes: await readFile(outPath), tags: ["ai", "reel"], source: "GENERATED" });
       await prisma.mediaFile.update({ where: { id: video.id }, data: { width: 1080, height: 1920, durationSec } });
       const coverPath = join(workDir, "cover.jpg");
