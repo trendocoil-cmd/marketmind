@@ -231,7 +231,7 @@ export function ContentDetail({ data, t, dict, locale }: { data: DetailData; t: 
               {(["hook", "visual", "cta", "brand", "potential"] as const).map((k) => data.scores[k] !== null && (
                 <div key={k} className="flex items-center gap-3 text-sm">
                   <span className="w-32 shrink-0 text-muted">{t.scoreLabels[k]}</span>
-                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-muted"><div className="h-full rounded-full bg-[linear-gradient(90deg,var(--brand),var(--brand-accent))]" style={{ width: `${data.scores[k]}%` }} /></div>
+                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-muted"><div className="h-full rounded-full bg-brand" style={{ width: `${data.scores[k]}%` }} /></div>
                   <span className="w-8 text-end font-semibold">{data.scores[k]}</span>
                 </div>
               ))}
@@ -302,7 +302,7 @@ function InstagramPreview({ data, version, t }: { data: DetailData; version: Det
           // eslint-disable-next-line @next/next/no-img-element
           <img src={data.account.avatar} alt="" className="size-8 rounded-full object-cover ring-2 ring-pink-400 ring-offset-1" />
         ) : (
-          <span className="size-8 rounded-full bg-[linear-gradient(135deg,var(--brand),var(--brand-accent))]" />
+          <span className="size-8 rounded-full bg-brand" />
         )}
         <span className="truncate text-sm font-semibold" dir="ltr">{data.account.name}</span>
         <MoreHorizontal className="ms-auto size-5 text-muted" />

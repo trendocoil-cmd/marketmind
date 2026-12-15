@@ -110,7 +110,7 @@ export default async function TeamPage({ searchParams }: PageProps<"/app/team">)
           </CardHeader>
           <CardContent className="flex flex-col gap-5 pt-3">
             {!strategy ? (
-              <div className="flex flex-col items-start gap-3 rounded-2xl bg-[linear-gradient(135deg,var(--brand),var(--brand-accent))] p-5 text-white">
+              <div className="flex flex-col items-start gap-3 rounded-2xl bg-brand p-5 text-white">
                 <p>{t.team.noStrategy}</p>
                 {canPlan && <PlanMonthButton label={t.team.buildStrategy} month={month} />}
               </div>

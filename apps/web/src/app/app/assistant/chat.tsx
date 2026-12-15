@@ -67,7 +67,7 @@ export function AssistantChat({ t, threads, threadId: initialThread, initial, ca
 
       <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-soft">
         <div className="flex items-center gap-3 border-b border-border px-5 py-3">
-          <span className="grid size-9 place-items-center rounded-xl bg-[linear-gradient(135deg,var(--brand),var(--brand-accent))] text-white"><Bot className="size-5" /></span>
+          <span className="grid size-9 place-items-center rounded-xl bg-brand text-white"><Bot className="size-5" /></span>
           <div><h1 className="font-semibold">{t.title}</h1><p className="text-xs text-muted">{t.subtitle}</p></div>
           <Link href="/app/assistant" className="ms-auto rounded-lg p-2 text-muted hover:bg-surface-muted lg:hidden" aria-label={t.newChat}><MessageSquarePlus className="size-5" /></Link>
         </div>

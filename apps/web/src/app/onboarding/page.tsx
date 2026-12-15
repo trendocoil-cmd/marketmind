@@ -80,7 +80,7 @@ export default async function OnboardingPage({ searchParams }: PageProps<"/onboa
         </div>
         <div className="flex gap-1.5" aria-hidden>
           {Array.from({ length: TOTAL }, (_, i) => (
-            <span key={i} className={cn("h-1.5 flex-1 rounded-full transition-colors", i < step ? "bg-[linear-gradient(90deg,var(--brand),var(--brand-accent))]" : i < reached ? "bg-brand-200" : "bg-border")} />
+            <span key={i} className={cn("h-1.5 flex-1 rounded-full transition-colors", i < step ? "bg-brand" : i < reached ? "bg-brand-200" : "bg-border")} />
           ))}
         </div>
       </div>

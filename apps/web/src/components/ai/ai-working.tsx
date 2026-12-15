@@ -40,7 +40,7 @@ export function AiWorking({ runId, locale, title, subtitle, steps, doneTitle, do
   return (
     <div className="flex flex-col items-center gap-8 text-center">
       <div className="relative">
-        <span className={cn("grid size-24 place-items-center rounded-3xl text-white shadow-lift transition-colors", done ? "bg-emerald-500" : "animate-pulse-ring bg-[linear-gradient(135deg,var(--brand),var(--brand-accent))]")}>
+        <span className={cn("grid size-24 place-items-center rounded-3xl text-white shadow-lift transition-colors", done ? "bg-emerald-500" : "animate-pulse-ring bg-brand")}>
           {done ? <CheckCircle2 className="size-11" /> : <AgentIcon name={agent?.icon ?? "Sparkles"} className="size-10" />}
         </span>
         {!done && <Sparkles className="absolute -end-3 -top-3 size-6 animate-float text-amber-400" />}

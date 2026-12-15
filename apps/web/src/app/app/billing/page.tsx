@@ -62,7 +62,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/app/bill
 
       <section className="grid gap-4 lg:grid-cols-3">
         <div className="relative overflow-hidden rounded-3xl border border-border bg-surface p-6 shadow-soft lg:col-span-2">
-          <div className="pointer-events-none absolute -end-16 -top-16 size-48 rounded-full bg-[radial-gradient(circle,var(--brand-accent)_0%,transparent_70%)] opacity-20" />
+          <div className="pointer-events-none absolute -end-16 -top-16 size-48 rounded-full bg-[radial-gradient(circle,var(--brand)_0%,transparent_70%)] opacity-20" />
           <p className="text-sm text-muted">{t.current}</p>
           {sub ? (
             <>

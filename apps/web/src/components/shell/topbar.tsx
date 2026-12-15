@@ -27,7 +27,7 @@ export interface TopbarProps {
 function Avatar({ name, url, className }: { name: string; url?: string | null; className?: string }) {
   // eslint-disable-next-line @next/next/no-img-element
   if (url) return <img src={url} alt="" className={cn("size-8 rounded-full object-cover", className)} />;
-  return <span className={cn("grid size-8 place-items-center rounded-full bg-[linear-gradient(135deg,var(--brand),var(--brand-accent))] text-sm font-semibold text-white", className)}>{name.slice(0, 1).toUpperCase()}</span>;
+  return <span className={cn("grid size-8 place-items-center rounded-full bg-brand text-sm font-semibold text-white", className)}>{name.slice(0, 1).toUpperCase()}</span>;
 }
 
 export function Topbar({ user, business, businesses, credits, notifications, unread, nav, labels }: TopbarProps) {
@@ -90,7 +90,7 @@ export function Topbar({ user, business, businesses, credits, notifications, unr
             trigger={() => (
               <span className="relative grid size-10 place-items-center rounded-xl hover:bg-surface-muted">
                 <Bell className="size-5" />
-                {unread > 0 && !readAll && <span className="absolute end-1.5 top-1.5 grid min-w-4.5 place-items-center rounded-full bg-brand-accent px-1 text-[10px] font-bold text-white">{unread > 9 ? "9+" : unread}</span>}
+                {unread > 0 && !readAll && <span className="absolute end-1.5 top-1.5 grid min-w-4.5 place-items-center rounded-full bg-brand-accent px-1 text-[10px] font-bold text-foreground">{unread > 9 ? "9+" : unread}</span>}
               </span>
             )}
           >

@@ -43,7 +43,7 @@ export function Progress({ value, max, className }: { value: number; max: number
   const pct = max <= 0 ? 0 : Math.min(100, Math.round((value / max) * 100));
   return (
     <div className={cn("h-2 overflow-hidden rounded-full bg-surface-muted", className)} role="progressbar" aria-valuenow={value} aria-valuemax={max}>
-      <div className={cn("h-full rounded-full transition-all", pct >= 90 ? "bg-rose-500" : pct >= 70 ? "bg-amber-500" : "bg-[linear-gradient(90deg,var(--brand),var(--brand-accent))]")} style={{ width: `${pct}%` }} />
+      <div className={cn("h-full rounded-full transition-all", pct >= 90 ? "bg-rose-500" : pct >= 70 ? "bg-amber-500" : "bg-brand")} style={{ width: `${pct}%` }} />
     </div>
   );
 }

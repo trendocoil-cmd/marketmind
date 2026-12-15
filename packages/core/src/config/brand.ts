@@ -11,8 +11,8 @@ export const brand = {
   supportEmail: process.env.NEXT_PUBLIC_SUPPORT_EMAIL ?? "support@marketmind.ai",
   colors: {
     // Used to generate the CSS theme variables (see apps/web/src/app/globals.css)
-    primary: process.env.NEXT_PUBLIC_BRAND_PRIMARY ?? "#6D4AFF",
-    accent: process.env.NEXT_PUBLIC_BRAND_ACCENT ?? "#FF5C8A",
+    primary: process.env.NEXT_PUBLIC_BRAND_PRIMARY ?? "#5B3DF5",
+    accent: process.env.NEXT_PUBLIC_BRAND_ACCENT ?? "#FFB020",
   },
   social: {
     instagram: process.env.NEXT_PUBLIC_BRAND_INSTAGRAM ?? "",

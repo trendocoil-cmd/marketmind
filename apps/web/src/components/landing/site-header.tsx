@@ -1,6 +1,5 @@
 "use client";
 
-import { brand } from "@marketmind/core";
 import { AnimatePresence, m } from "framer-motion";
 import { ArrowLeft, ArrowRight, LayoutDashboard, LogIn, Menu, X } from "lucide-react";
 import Link from "next/link";
@@ -43,8 +42,8 @@ export function SiteHeader({ signedIn }: { signedIn: boolean }) {
             {open ? <X className="size-5" /> : <Menu className="size-5" />}
           </button>
         </div>
-        <Link href="/" onClick={() => setOpen(false)} className="text-lg font-semibold tracking-tight max-[380px]:text-base" dir="ltr">
-          {brand.name}
+        <Link href="/" onClick={() => setOpen(false)} aria-label="Home">
+          <Logo className="gap-2 [&>svg:first-child]:size-8" wordClassName="h-[22px] max-[360px]:h-[19px]" />
         </Link>
         <div className="flex items-center justify-end gap-0.5">
           <LanguageMenu plain className="[&>button]:size-11" />

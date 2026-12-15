@@ -10,7 +10,7 @@ export const buttonVariants = cva(
       variant: {
         primary: "bg-brand text-white shadow-soft hover:bg-brand-700 hover:shadow-lift",
         gradient:
-          "text-white shadow-lift bg-[linear-gradient(110deg,var(--brand),var(--brand-accent))] hover:brightness-110",
+          "text-white shadow-lift bg-brand hover:brightness-110",
         secondary: "bg-surface text-foreground border border-border shadow-soft hover:bg-surface-muted",
         ghost: "text-foreground hover:bg-surface-muted",
         danger: "bg-danger text-white hover:brightness-95",

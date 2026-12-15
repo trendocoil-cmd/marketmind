@@ -52,7 +52,7 @@ export default async function ReportPage({ params }: PageProps<"/app/analytics/r
         <Link href="/app/analytics" className="inline-flex items-center gap-1 text-sm text-muted hover:text-foreground"><ArrowRight className="size-4 ltr:rotate-180" /> {a.title}</Link>
         <PrintButton label={m.download} icon={<Printer className="size-4" />} />
       </div>
-      <header className="rounded-3xl bg-[linear-gradient(120deg,var(--brand),var(--brand-accent))] p-8 text-white">
+      <header className="rounded-3xl bg-brand p-8 text-white">
         <p className="text-sm opacity-80">{ctx.business.name}</p>
         <h1 className="mt-1 text-3xl font-bold">{fmt(m.title, { month: monthName })}</h1>
         {report.summary && <p className="mt-4 max-w-2xl leading-relaxed opacity-95">{report.summary}</p>}
