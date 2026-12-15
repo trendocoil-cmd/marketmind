@@ -199,11 +199,11 @@ export const instagramProvider: SocialProvider = {
   },
 
   async listRecentMedia(creds, limit): Promise<RecentMedia[]> {
-    const res = await graph<{ data: { id: string; caption?: string; media_type: string; media_product_type?: string; timestamp: string; permalink?: string; like_count?: number; comments_count?: number }[] }>(`${creds.externalAccountId}/media`, {
+    const res = await graph<{ data: { id: string; caption?: string; media_type: string; media_product_type?: string; timestamp: string; permalink?: string; like_count?: number; comments_count?: number; media_url?: string; thumbnail_url?: string }[] }>(`${creds.externalAccountId}/media`, {
       token: creds.accessToken,
-      query: { fields: "id,caption,media_type,media_product_type,timestamp,permalink,like_count,comments_count", limit: String(Math.min(limit, 50)) },
+      query: { fields: "id,caption,media_type,media_product_type,timestamp,permalink,like_count,comments_count,media_url,thumbnail_url", limit: String(Math.min(limit, 50)) },
     });
-    return res.data.map((m) => ({ id: m.id, caption: m.caption, mediaType: m.media_type, productType: m.media_product_type, timestamp: m.timestamp, permalink: m.permalink, likes: m.like_count, comments: m.comments_count }));
+    return res.data.map((m) => ({ id: m.id, caption: m.caption, mediaType: m.media_type, productType: m.media_product_type, timestamp: m.timestamp, permalink: m.permalink, likes: m.like_count, comments: m.comments_count, imageUrl: m.media_type === "VIDEO" ? m.thumbnail_url : m.media_url }));
   },
 
   async getAccountMetrics(creds, since, until): Promise<AccountMetrics[]> {

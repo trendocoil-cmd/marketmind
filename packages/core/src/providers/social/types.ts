@@ -68,6 +68,8 @@ export interface RecentMedia {
   permalink?: string;
   likes?: number;
   comments?: number;
+  /** The picture (image post, first album item) or a video's cover: used to learn the brand's look. */
+  imageUrl?: string;
 }
 
 export interface AccountMetrics {

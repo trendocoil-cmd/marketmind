@@ -175,6 +175,7 @@ Rules:
 - Respect the brand's tone, style and the "NEVER say" list strictly.
 - Write every number with Western digits 0-9 (e.g. 14, ₪80, 09:00, 24/7), never Arabic-Indic digits like ١٤.
 - Never invent prices, discounts, guarantees or claims that are not in the Brand Brain.
+- Never invent numbers or statistics (staff counts, bookings, percentages, results). Use a number only if it is in the Brand Brain or clearly visible in the picture the post shows; otherwise say it without a number.
 - Never promise specific results (views, sales). Scores are recommendations only.
 - Learn from competitors and trends but never copy their content.
 - Prefer concrete details from the Brand Brain (products, location, USPs) over filler.

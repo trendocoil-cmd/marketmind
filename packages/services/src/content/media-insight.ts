@@ -4,6 +4,7 @@ import sharp from "sharp";
 import { z } from "zod";
 import { generateJson } from "../ai/runtime";
 import { readMediaBytes } from "../media";
+import { activeConnection, credentialsOf, socialProvider } from "../social/connections";
 
 /**
  * Looks at the owner's photos once and remembers what each one is, so the creative agents can pick the right
@@ -69,36 +70,46 @@ export async function describeMedia(businessId: string, files: MediaFile[], agen
   }
 }
 
+type Look = { base: string; glowTop: string; glowBottom: string };
+
 /**
- * The owner's own ad look: the page colour and the two soft corner shapes of the newest video they uploaded
- * (sampled once from one frame, remembered as a "look:" tag). Screen scenes then sit on the same backdrop as
- * their own ads. Only light, calm backdrops are used; anything else (footage, dark frames) → null.
+ * The brand's own design look (page colour + two soft corner shapes) for designed posts and Reel screens.
+ * Learned once, like a designer studying the brand: from the owner's own ad video, else from the posts already on
+ * their Instagram. Saved on the brand profile (the owner can change it there). Only light, calm, designed
+ * backdrops count; footage or photos → no look (plain white).
  */
-export async function brandLook(businessId: string): Promise<{ base: string; glowTop: string; glowBottom: string } | null> {
-  const videos = await prisma.mediaFile.findMany({
-    where: { businessId, kind: "VIDEO", deletedAt: null, source: { not: "GENERATED" } },
-    orderBy: { createdAt: "desc" },
-    take: 3,
-  });
+export async function brandLook(businessId: string): Promise<Look | null> {
+  const profile = await prisma.businessProfile.findUnique({ where: { businessId }, select: { brandLook: true } });
+  const saved = profile?.brandLook as (Look & { source?: string }) | null | undefined;
+  if (saved && "base" in saved) return saved.base ? saved : null;
+  if (saved && (saved as { source?: string }).source === "none") return null;
+  let look: Look | null = null;
+  let source = "none";
+  const videos = await prisma.mediaFile.findMany({ where: { businessId, kind: "VIDEO", deletedAt: null, source: { not: "GENERATED" } }, orderBy: { createdAt: "desc" }, take: 3 });
   for (const v of videos) {
-    const tag = v.tags.find((t) => t.startsWith("look:"));
-    if (tag) {
-      if (tag === "look:none") continue;
-      const [base, glowTop, glowBottom] = tag.slice(5).split(",");
-      if (base && glowTop && glowBottom) return { base, glowTop, glowBottom };
-      continue;
-    }
-    const look = await sampleLook(v).catch((err) => {
-      log.warn("media.look.failed", { mediaId: v.id, error: (err as Error).message });
-      return null;
-    });
-    await prisma.mediaFile.update({ where: { id: v.id }, data: { tags: { push: look ? `look:${look.base},${look.glowTop},${look.glowBottom}` : "look:none" } } });
-    if (look) return look;
+    look = await videoFrame(v).then(sampleLook).catch(() => null);
+    if (look) { source = "video"; break; }
   }
-  return null;
+  if (!look) {
+    const conn = await activeConnection(businessId).catch(() => null);
+    const provider = conn ? socialProvider("INSTAGRAM") : null;
+    const posts = conn && provider?.listRecentMedia ? await provider.listRecentMedia(credentialsOf(conn), 12).catch(() => []) : [];
+    for (const p of posts) {
+      if (!p.imageUrl) continue;
+      look = await fetch(p.imageUrl, { signal: AbortSignal.timeout(20_000) })
+        .then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null))
+        .then((bytes) => (bytes ? sharp(Buffer.from(bytes)).resize(108, 135, { fit: "fill" }).removeAlpha().raw().toBuffer({ resolveWithObject: true }) : null))
+        .then((img) => (img ? sampleLook({ raw: img.data, W: img.info.width, H: img.info.height }) : null))
+        .catch(() => null);
+      if (look) { source = "instagram"; break; }
+    }
+  }
+  await prisma.businessProfile.update({ where: { businessId }, data: { brandLook: look ? { ...look, source } : { source: "none" } } }).catch(() => undefined);
+  log.info("media.look", { businessId, source });
+  return look;
 }
 
-async function sampleLook(v: MediaFile): Promise<{ base: string; glowTop: string; glowBottom: string } | null> {
+async function videoFrame(v: MediaFile): Promise<{ raw: Buffer; W: number; H: number }> {
   const { execFile } = await import("node:child_process");
   const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
@@ -112,21 +123,25 @@ async function sampleLook(v: MediaFile): Promise<{ base: string; glowTop: string
     const raw = await new Promise<Buffer>((resolve, reject) =>
       execFile("ffmpeg", ["-v", "error", "-ss", "3", "-i", path, "-frames:v", "1", "-vf", `scale=${W}:${H}`, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { encoding: "buffer", maxBuffer: 1 << 22, timeout: 60_000 }, (err, out) => (err ? reject(err) : resolve(out))),
     );
-    const at = (fx: number, fy: number) => {
-      const i = (Math.floor(fy * (H - 1)) * W + Math.floor(fx * (W - 1))) * 3;
-      return [raw[i]!, raw[i + 1]!, raw[i + 2]!] as const;
-    };
-    const hex = (c: readonly number[]) => `#${c.map((n) => n.toString(16).padStart(2, "0")).join("")}`;
-    const base = at(0.03, 0.4);
-    const top = at(0.97, 0.03);
-    const bottom = at(0.03, 0.97);
-    const light = (c: readonly number[]) => Math.min(...c) >= 190;
-    // A same-colour edge (left and right middle agree) means a designed backdrop, not footage.
-    const right = at(0.97, 0.55);
-    const steady = Math.max(...base.map((n, k) => Math.abs(n - right[k]!))) <= 10;
-    if (!light(base) || !light(top) || !light(bottom) || !steady) return null;
-    return { base: hex(base), glowTop: hex(top), glowBottom: hex(bottom) };
+    return { raw, W, H };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+function sampleLook({ raw, W, H }: { raw: Buffer; W: number; H: number }): Look | null {
+  const at = (fx: number, fy: number) => {
+    const i = (Math.floor(fy * (H - 1)) * W + Math.floor(fx * (W - 1))) * 3;
+    return [raw[i]!, raw[i + 1]!, raw[i + 2]!] as const;
+  };
+  const hex = (c: readonly number[]) => `#${c.map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+  const base = at(0.03, 0.4);
+  const top = at(0.97, 0.03);
+  const bottom = at(0.03, 0.97);
+  const right = at(0.97, 0.55);
+  const light = (c: readonly number[]) => Math.min(...c) >= 190;
+  // A same-colour edge (left and right middle agree) means a designed backdrop, not a photo or footage.
+  const steady = Math.max(...base.map((n, k) => Math.abs(n - right[k]!))) <= 10;
+  if (!light(base) || !light(top) || !light(bottom) || !steady) return null;
+  return { base: hex(base), glowTop: hex(top), glowBottom: hex(bottom) };
 }

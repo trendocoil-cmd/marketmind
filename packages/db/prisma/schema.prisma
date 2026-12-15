@@ -457,6 +457,7 @@ model BusinessProfile {
   brandColors         String[] // hex codes
   fonts               String[]
   visualStyle         String?
+  brandLook           Json? // the brand's design look for designed posts/Reel screens: {base, glowTop, glowBottom, source}
   // knowledge
   products            Json? // [{name, description, price, imageMediaId}]
   services            Json?
