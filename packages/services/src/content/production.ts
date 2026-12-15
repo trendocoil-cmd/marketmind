@@ -254,8 +254,10 @@ async function reelPool(businessId: string, seed: Awaited<ReturnType<typeof late
   // Only real media the owner attached; a previous version's AI output (the old Reel, its cover) is never a scene.
   const seedReal = seed?.media.filter((m) => m.media.source !== "GENERATED" && !m.media.deletedAt && !m.media.tags.includes("logo")).map((m) => m.media) ?? [];
   const uniq = (l: MediaFile[]) => l.filter((m, k) => l.findIndex((x) => x.id === m.id) === k);
-  const videos = uniq([...seedReal.filter((m) => m.kind === "VIDEO"), ...media.videos]);
-  const images = uniq([...seedReal.filter((m) => m.kind === "IMAGE"), ...media.productImages, ...media.businessImages]).slice(0, 20);
+  const videos = uniq([...seedReal.filter((m) => m.kind === "VIDEO"), ...media.videos]).sort((a, z) => a.createdAt.getTime() - z.createdAt.getTime() || a.id.localeCompare(z.id));
+  // Fixed order (upload time) so imgN names the same file in every version and revision.
+  const byAge = (a: MediaFile, z: MediaFile) => a.createdAt.getTime() - z.createdAt.getTime() || a.id.localeCompare(z.id);
+  const images = uniq([...seedReal.filter((m) => m.kind === "IMAGE"), ...media.productImages, ...media.businessImages]).sort(byAge).slice(0, 20);
   // Like a designer, look through the folder first: what is each photo / screenshot?
   await describeMedia(businessId, images, agentRunId);
   const catalog = [
@@ -821,8 +823,16 @@ export async function reviseItem(p: { businessId: string; contentItemId: string;
  */
 async function reviseReel(b: BrandBrain, item: ContentItem, current: NonNullable<Awaited<ReturnType<typeof latestVersion>>>, p: { businessId: string; contentItemId: string; approvalId?: string; request: string }) {
   const { images, videos, catalog } = await reelPool(p.businessId, current);
-  const rev = await reviseReelScript(b, item, current, p.request, catalog);
-  const old = (current.script ?? {}) as { scenes?: { visual?: string; source?: string }[]; render?: RenderScene[]; music?: string; musicMediaId?: string };
+  const raw = (current.script ?? {}) as { scenes?: { visual?: string; source?: string; mediaRef?: string }[]; render?: RenderScene[]; music?: string; musicMediaId?: string };
+  // Name each scene's file as it is in today's catalog (by the file it really showed), so the editor sees the true picture.
+  const refOf = (id?: string) => {
+    const ii = images.findIndex((m) => m.id === id);
+    if (ii >= 0) return `img${ii + 1}`;
+    const vi = videos.findIndex((m) => m.id === id);
+    return vi >= 0 ? `vid${vi + 1}` : undefined;
+  };
+  const old = { ...raw, scenes: raw.scenes?.map((sc, k) => { const r = refOf(raw.render?.[k]?.mediaId); return r ? { ...sc, mediaRef: r } : sc; }) };
+  const rev = await reviseReelScript(b, item, { ...current, script: old as unknown as Prisma.JsonObject }, p.request, catalog);
   const version = await prisma.contentVersion.create({
     data: {
       contentItemId: item.id, number: current.number + 1, hook: rev.hook, caption: rev.caption, cta: rev.cta,
