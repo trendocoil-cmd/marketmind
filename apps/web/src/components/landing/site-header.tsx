@@ -43,7 +43,7 @@ export function SiteHeader({ signedIn }: { signedIn: boolean }) {
           </button>
         </div>
         <Link href="/" onClick={() => setOpen(false)} aria-label="Home">
-          <Logo className="gap-2 [&>svg:first-child]:size-8" wordClassName="h-[22px] max-[360px]:h-[19px]" />
+          <Logo className="[&>svg:first-child]:hidden" wordClassName="h-[36px] max-[360px]:h-[30px]" />
         </Link>
         <div className="flex items-center justify-end gap-0.5">
           <LanguageMenu plain className="[&>button]:size-11" />
