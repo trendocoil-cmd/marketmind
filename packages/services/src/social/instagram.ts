@@ -2,8 +2,13 @@ import { AppError, createLogger, type AccountMetrics, type ConnectedAccount, typ
 import { randomToken } from "@marketmind/core/crypto";
 
 /**
- * Instagram Graph API — "Instagram API with Instagram Login" (Instagram Professional accounts, no Facebook Page needed).
- * OAuth: instagram.com/oauth/authorize → api.instagram.com/oauth/access_token (short-lived) → graph.instagram.com/access_token (60-day).
+ * Instagram Graph API, two connection modes (no Facebook Page needed in either):
+ *  - "Unified login" (Meta apps created from late 2025 on): set META_IG_CONFIG_ID. Facebook Login for Business with a
+ *    configuration → graph.facebook.com/oauth/access_token → a system-user token that never expires; accounts come from
+ *    /me/assigned_instagram_accounts and every call goes to graph.facebook.com.
+ *  - "Instagram Login" (older apps): instagram.com/oauth/authorize → api.instagram.com/oauth/access_token (short-lived)
+ *    → graph.instagram.com/access_token (60-day), with INSTAGRAM_APP_ID/SECRET.
+ * Tokens from Instagram Login start with "IG"; everything else is a Facebook-graph token, so each call picks its host from the token.
  * Publishing: create media container → wait until FINISHED → media_publish.
  * We never see or store the user's Instagram password; tokens are encrypted at rest by the caller.
  */
@@ -11,10 +16,16 @@ const log = createLogger("instagram");
 
 const SCOPES = ["instagram_business_basic", "instagram_business_content_publish", "instagram_business_manage_insights", "instagram_business_manage_comments"];
 const GRAPH = "https://graph.instagram.com";
+const FB_GRAPH = "https://graph.facebook.com";
+
+/** Unified login: the configuration ID from Meta app → Instagram → API setup with Unified login. */
+const igConfigId = () => process.env.META_IG_CONFIG_ID || "";
+const unified = () => Boolean(igConfigId());
+const hostFor = (token?: string) => (token && !token.startsWith("IG") ? FB_GRAPH : GRAPH);
 
 /** Instagram Login uses its own app ID/secret (Meta app → Instagram → API setup), not the Meta app's. */
-const igAppId = () => process.env.INSTAGRAM_APP_ID || process.env.META_APP_ID || "";
-const igAppSecret = () => process.env.INSTAGRAM_APP_SECRET || process.env.META_APP_SECRET || "";
+const igAppId = () => (unified() ? process.env.META_APP_ID || "" : process.env.INSTAGRAM_APP_ID || process.env.META_APP_ID || "");
+const igAppSecret = () => (unified() ? process.env.META_APP_SECRET || "" : process.env.INSTAGRAM_APP_SECRET || process.env.META_APP_SECRET || "");
 
 function version() {
   return process.env.META_GRAPH_VERSION ?? "v23.0";
@@ -25,7 +36,7 @@ interface GraphError {
 }
 
 async function graph<T>(path: string, init: RequestInit & { token?: string; query?: Record<string, string> } = {}): Promise<T> {
-  const url = new URL(path.startsWith("http") ? path : `${GRAPH}/${version()}/${path.replace(/^\//, "")}`);
+  const url = new URL(path.startsWith("http") ? path : `${hostFor(init.token)}/${version()}/${path.replace(/^\//, "")}`);
   for (const [k, v] of Object.entries(init.query ?? {})) url.searchParams.set(k, v);
   if (init.token) url.searchParams.set("access_token", init.token);
   const res = await fetch(url, { ...init, signal: init.signal ?? AbortSignal.timeout(60_000) });
@@ -54,12 +65,46 @@ async function waitForContainer(containerId: string, token: string, timeoutMs = 
   throw new AppError("PUBLISH_FAILED", "Instagram media processing timed out");
 }
 
+async function exchangeUnified(code: string, redirectUri: string): Promise<ConnectedAccount[]> {
+  const tok = await graph<{ access_token: string; expires_in?: number }>(`${FB_GRAPH}/${version()}/oauth/access_token`, {
+    query: { client_id: igAppId(), client_secret: igAppSecret(), redirect_uri: redirectUri, code: code.replace(/#_$/, "") },
+  });
+  const token = tok.access_token;
+  // Granted permissions, read with the app token so a user token never has to inspect itself.
+  const dbg = await graph<{ data?: { scopes?: string[]; expires_at?: number } }>(`${FB_GRAPH}/${version()}/debug_token`, {
+    query: { input_token: token, access_token: `${igAppId()}|${igAppSecret()}` },
+  }).catch(() => ({ data: undefined }));
+  const scopes = dbg.data?.scopes ?? [];
+  if (scopes.length && !scopes.some((s) => s === "instagram_basic" || s === "instagram_content_publish")) {
+    throw new AppError("SOCIAL_NOT_CONNECTED", "Instagram permissions were not granted", { retryable: false });
+  }
+  const list = await graph<{ data: { id: string; username?: string; name?: string; profile_picture_url?: string }[] }>("me/assigned_instagram_accounts", {
+    token, query: { fields: "id,username,name,profile_picture_url" },
+  });
+  if (!list.data?.length) throw new AppError("SOCIAL_NOT_CONNECTED", "No Instagram account was selected", { retryable: false });
+  const expiresAt = dbg.data?.expires_at ? new Date(dbg.data.expires_at * 1000) : tok.expires_in ? new Date(Date.now() + tok.expires_in * 1000) : undefined;
+  return Promise.all(list.data.map(async (a) => {
+    const p = a.username ? a : await graph<{ username: string; name?: string; profile_picture_url?: string }>(a.id, { token, query: { fields: "username,name,profile_picture_url" } }).catch(() => ({ username: a.id, name: undefined, profile_picture_url: undefined }));
+    return { externalAccountId: a.id, username: p.username ?? a.id, displayName: p.name ?? p.username ?? a.id, profileImageUrl: p.profile_picture_url, accessToken: token, tokenExpiresAt: expiresAt, scopes };
+  }));
+}
+
 export const instagramProvider: SocialProvider = {
   platform: "INSTAGRAM",
   isConfigured: () => Boolean(igAppId() && igAppSecret()),
 
   getAuthUrl(redirectUri) {
     const state = randomToken(24);
+    if (unified()) {
+      const url = new URL(`https://www.facebook.com/${version()}/dialog/oauth`);
+      url.searchParams.set("client_id", igAppId());
+      url.searchParams.set("redirect_uri", redirectUri);
+      url.searchParams.set("config_id", igConfigId());
+      url.searchParams.set("response_type", "code");
+      url.searchParams.set("override_default_response_type", "true");
+      url.searchParams.set("state", state);
+      return { url: url.toString(), state };
+    }
     const url = new URL("https://www.instagram.com/oauth/authorize");
     url.searchParams.set("client_id", igAppId());
     url.searchParams.set("redirect_uri", redirectUri);
@@ -71,6 +116,7 @@ export const instagramProvider: SocialProvider = {
   },
 
   async exchangeCode(code, redirectUri): Promise<ConnectedAccount[]> {
+    if (unified()) return exchangeUnified(code, redirectUri);
     const form = new URLSearchParams({
       client_id: igAppId(),
       client_secret: igAppSecret(),
@@ -101,6 +147,8 @@ export const instagramProvider: SocialProvider = {
   },
 
   async refreshToken(creds) {
+    // System-user tokens from Unified login never expire.
+    if (hostFor(creds.accessToken) === FB_GRAPH) return { accessToken: creds.accessToken };
     const r = await graph<{ access_token: string; expires_in: number }>(`${GRAPH}/refresh_access_token`, { query: { grant_type: "ig_refresh_token", access_token: creds.accessToken } });
     return { accessToken: r.access_token, expiresAt: new Date(Date.now() + r.expires_in * 1000) };
   },
@@ -151,7 +199,7 @@ export const instagramProvider: SocialProvider = {
   },
 
   async listRecentMedia(creds, limit): Promise<RecentMedia[]> {
-    const res = await graph<{ data: { id: string; caption?: string; media_type: string; media_product_type?: string; timestamp: string; permalink?: string; like_count?: number; comments_count?: number }[] }>("me/media", {
+    const res = await graph<{ data: { id: string; caption?: string; media_type: string; media_product_type?: string; timestamp: string; permalink?: string; like_count?: number; comments_count?: number }[] }>(`${creds.externalAccountId}/media`, {
       token: creds.accessToken,
       query: { fields: "id,caption,media_type,media_product_type,timestamp,permalink,like_count,comments_count", limit: String(Math.min(limit, 50)) },
     });
@@ -159,7 +207,7 @@ export const instagramProvider: SocialProvider = {
   },
 
   async getAccountMetrics(creds, since, until): Promise<AccountMetrics[]> {
-    const profile = await graph<{ followers_count: number }>("me", { token: creds.accessToken, query: { fields: "followers_count" } });
+    const profile = await graph<{ followers_count: number }>(creds.externalAccountId, { token: creds.accessToken, query: { fields: "followers_count" } });
     const insights = await graph<{ data: { name: string; values: { value: number; end_time: string }[] }[] }>(`${creds.externalAccountId}/insights`, {
       token: creds.accessToken,
       query: { metric: "reach", period: "day", since: String(Math.floor(since.getTime() / 1000)), until: String(Math.floor(until.getTime() / 1000)) },
