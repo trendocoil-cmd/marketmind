@@ -10,9 +10,21 @@ const { startTrial } = await import("./billing");
 const { queueDueProduction } = await import("./content/just-in-time");
 const { planUpcomingGreetings } = await import("./agents/planning");
 
+// Every business created here is removed afterwards, so crons never pick test data up.
+const testBusinessIds: string[] = [];
+test.after(async () => {
+  await new Promise((r) => setTimeout(r, 1500));
+  if (testBusinessIds.length) {
+    await prisma.socialConnection.updateMany({ where: { businessId: { in: testBusinessIds } }, data: { status: "DISCONNECTED" } });
+    await prisma.business.updateMany({ where: { id: { in: testBusinessIds } }, data: { deletedAt: new Date(), autoGenerateMonthly: false } });
+  }
+  await prisma.$disconnect();
+});
+
 test("calendar ideas are produced just-in-time, not in bulk", { timeout: 90_000 }, async () => {
   const user = await signUp({ email: `jit+${Date.now()}@example.com`, password: "Secret123", name: "Jit Test", locale: "he" });
   const biz = await createBusiness(user.id, { name: "Jit Bakery", industry: "Bakery", city: "Haifa", languages: ["he"], description: "Family bakery baking sourdough bread every morning in Haifa." });
+  testBusinessIds.push(biz.id);
   await updateProfile(biz.id, { products: [{ name: "Sourdough", price: "25₪" }] });
   await startTrial(biz.id, "growth", user.id);
   const h = (n: number) => new Date(Date.now() + n * 3600_000);
@@ -43,6 +55,7 @@ test("calendar ideas are produced just-in-time, not in bulk", { timeout: 90_000 
 test("holiday greetings are planned for the business's own holidays", { timeout: 30_000 }, async () => {
   const user = await signUp({ email: `hol+${Date.now()}@example.com`, password: "Secret123", name: "Hol Test", locale: "ar" });
   const biz = await createBusiness(user.id, { name: "Sweets Nazareth", industry: "Sweets", city: "Nazareth", languages: ["ar"], description: "Family sweets shop in Nazareth making knafeh and holiday sweets." });
+  testBusinessIds.push(biz.id);
   await updateProfile(biz.id, { products: [{ name: "Knafeh" }], holidayCommunities: ["christian", "muslim"], contentLanguage: "ar" });
   const now = new Date();
   // Look a full year ahead so the test doesn't depend on today's date.

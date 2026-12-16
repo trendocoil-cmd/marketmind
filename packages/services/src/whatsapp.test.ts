@@ -9,6 +9,16 @@ const { startTrial } = await import("./billing");
 const { sendApprovalRequest, handleInbound } = await import("./whatsapp");
 const { templateParam } = await import("./messaging");
 
+// Every business created here is removed afterwards, so crons never pick test data up.
+const testBusinessIds: string[] = [];
+test.after(async () => {
+  if (testBusinessIds.length) {
+    await prisma.socialConnection.updateMany({ where: { businessId: { in: testBusinessIds } }, data: { status: "DISCONNECTED" } });
+    await prisma.business.updateMany({ where: { id: { in: testBusinessIds } }, data: { deletedAt: new Date(), autoGenerateMonthly: false } });
+  }
+});
+
+
 test("template params are flattened to one line", () => {
   assert.equal(templateParam("שורה 1\n\nשורה 2\t   x"), "שורה 1 · שורה 2 · x");
   assert.equal(templateParam(""), "-");
@@ -19,6 +29,7 @@ test("approval by WhatsApp: template outside the 24h window, media after the own
   const user = await signUp({ email: `wa+${Date.now()}@example.com`, password: "Secret123", name: "Wa Test", locale: "ar" });
   await prisma.user.update({ where: { id: user.id }, data: { phone } });
   const biz = await createBusiness(user.id, { name: "Wa Cafe", industry: "Cafe", city: "Nazareth", languages: ["ar"], description: "Neighbourhood cafe in Nazareth roasting its own coffee." });
+  testBusinessIds.push(biz.id);
   await updateProfile(biz.id, { products: [{ name: "Coffee" }] });
   await startTrial(biz.id, "pro", user.id);
   await prisma.business.update({ where: { id: biz.id }, data: { whatsappApprovals: true } });
