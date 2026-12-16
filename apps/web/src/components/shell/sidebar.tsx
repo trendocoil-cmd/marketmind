@@ -1,5 +1,6 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import {
   Bot, CalendarDays, ChartNoAxesCombined, Clapperboard, CreditCard, FolderOpen, Image, LayoutDashboard, Megaphone, MessageSquareText, Settings, Share2, ShieldCheck, WandSparkles, X,
   type LucideIcon,
@@ -73,8 +74,9 @@ export function Sidebar(props: Parameters<typeof SidebarNav>[0]) {
 }
 
 export function MobileDrawer({ open, onClose, ...props }: Parameters<typeof SidebarNav>[0] & { open: boolean; onClose: () => void }) {
-  if (!open) return null;
-  return (
+  // Rendered on <body>: the top bar's blur (backdrop-filter) would otherwise clip a fixed overlay to the bar's height.
+  if (!open || typeof document === "undefined") return null;
+  return createPortal(
     <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal>
       <button className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} aria-label="close" />
       <aside className="absolute inset-y-0 start-0 flex w-72 max-w-[85vw] animate-fade-up flex-col gap-6 overflow-y-auto bg-surface px-3 py-5 shadow-lift">
@@ -84,6 +86,7 @@ export function MobileDrawer({ open, onClose, ...props }: Parameters<typeof Side
         </div>
         <SidebarNav {...props} onNavigate={onClose} />
       </aside>
-    </div>
+    </div>,
+    document.body,
   );
 }
