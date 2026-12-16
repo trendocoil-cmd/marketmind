@@ -13,7 +13,8 @@ const log = createLogger("worker");
 
 const CONCURRENCY: Record<QueueName, number> = {
   [QUEUES.ai]: 5,
-  [QUEUES.video]: 2,
+  // Each video job runs Chromium + ffmpeg; 1GB hosts fit one at a time (WORKER_VIDEO_CONCURRENCY to raise).
+  [QUEUES.video]: Math.max(1, Number(globalThis.process.env.WORKER_VIDEO_CONCURRENCY) || 1),
   [QUEUES.publish]: 5,
   [QUEUES.analytics]: 3,
   [QUEUES.notifications]: 10,
