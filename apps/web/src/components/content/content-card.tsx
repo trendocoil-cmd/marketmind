@@ -14,7 +14,7 @@ export function ContentThumb({ item, className }: { item: Pick<ContentCardData, 
     <div className={cn("relative overflow-hidden bg-[linear-gradient(150deg,var(--surface-muted),color-mix(in_oklab,var(--brand)_10%,var(--surface-muted)))]", className)}>
       {item.thumb ? (
         item.isVideo ? (
-          <video src={item.thumb} muted playsInline preload="metadata" className="size-full object-cover" />
+          <video src={`${item.thumb}#t=1.5`} muted playsInline preload="metadata" className="size-full object-cover" />
         ) : (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={item.thumb} alt="" className="size-full object-cover" loading="lazy" />
