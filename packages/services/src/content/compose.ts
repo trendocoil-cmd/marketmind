@@ -466,3 +466,46 @@ export async function renderProductPost(opts: { image: Uint8Array; view: "mobile
     await rm(dir, { recursive: true, force: true });
   }
 }
+
+/**
+ * An owner's already designed tall slide (its own headline, a phone, sometimes letterboxed in black) is cut down to
+ * just its phone, so it can sit under our own headline instead of a slide shrunk inside a slide. The phone is found by
+ * its dark bezel: the only thing that draws long unbroken dark vertical lines. Anything else is returned as is.
+ */
+export async function focusDevice(image: Uint8Array): Promise<Uint8Array> {
+  try {
+    let img = sharp(Buffer.from(image), { limitInputPixels: 80_000_000 }).rotate();
+    // Black letterbox bars (a screenshot of a Reel / video frame) are trimmed first.
+    const trimmed = await img.png().toBuffer().then((b) => sharp(b).trim({ background: "#000000", threshold: 40 }).png().toBuffer()).catch(() => null);
+    if (trimmed) img = sharp(trimmed);
+    const { data, info } = await img.clone().greyscale().resize({ width: 360 }).raw().toBuffer({ resolveWithObject: true });
+    const w = info.width, h = info.height;
+    const base = trimmed ?? (await img.png().toBuffer());
+    if (h / w < 1.5) return new Uint8Array(base);
+    // Longest dark run in each column.
+    const runs: { x: number; top: number; len: number }[] = [];
+    for (let x = 0; x < w; x++) {
+      let best = { top: 0, len: 0 }, start = -1;
+      for (let y = 0; y <= h; y++) {
+        const dark = y < h && data[y * w + x]! < 70;
+        if (dark && start < 0) start = y;
+        if (!dark && start >= 0) { if (y - start > best.len) best = { top: start, len: y - start }; start = -1; }
+      }
+      runs.push({ x, ...best });
+    }
+    const bezel = runs.filter((r) => r.len > h * 0.3);
+    if (bezel.length < 2) return new Uint8Array(base);
+    const left = Math.min(...bezel.map((r) => r.x)), right = Math.max(...bezel.map((r) => r.x));
+    const top = Math.min(...bezel.map((r) => r.top)), bottom = Math.max(...bezel.map((r) => r.top + r.len));
+    if (right - left < w * 0.3 || (right - left) * (bottom - top) > w * h * 0.85) return new Uint8Array(base);
+    const meta = await sharp(base).metadata();
+    const k = (meta.width ?? w) / w;
+    const pad = 4;
+    const box = { left: Math.max(0, Math.round((left - pad) * k)), top: Math.max(0, Math.round((top - pad) * k)) };
+    const width = Math.min((meta.width ?? 0) - box.left, Math.round((right - left + pad * 2) * k));
+    const height = Math.min((meta.height ?? 0) - box.top, Math.round((bottom - top + pad * 2) * k));
+    return new Uint8Array(await sharp(base).extract({ ...box, width, height }).png().toBuffer());
+  } catch {
+    return image;
+  }
+}

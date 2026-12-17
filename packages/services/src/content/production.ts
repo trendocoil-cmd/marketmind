@@ -12,7 +12,7 @@ import { assertCanCreate, creditCost, getCreditBalances, getEntitlements, refund
 import { dispatch } from "../jobs/dispatch";
 import { brandSurface, mediaUrl, readMediaBytes, renderBrandCard, saveGenerated, saveUpload } from "../media";
 import { openMotionStudio, type MotionStudio } from "./motion";
-import { composeReel, cutAudio, renderProductPost, speedAudio, speedVideo, extractCover, mediaDuration, renderScreenScene, silences, synthWhoosh, toPng, type ComposeScene } from "./compose";
+import { composeReel, cutAudio, focusDevice, renderProductPost, speedAudio, speedVideo, extractCover, mediaDuration, renderScreenScene, silences, synthWhoosh, toPng, type ComposeScene } from "./compose";
 import { notify } from "../notifications";
 import { brandLook, brandTemplates, describeMedia, isTemplate, mediaView } from "./media-insight";
 import { hasDigits, westernDigits } from "./digits";
@@ -119,7 +119,9 @@ async function designCarousel(b: BrandBrain, item: ContentItem, copy: Pick<PostC
     if (m && !used.has(m.id)) {
       used.add(m.id);
       const view = (isScreen(m) ? mediaView(m) : "mockup") as "mobile_screen" | "desktop_screen" | "mockup";
-      pngs.push(new Uint8Array(await renderProductPost({ image: await readMediaBytes(m), view, headline: s.headline, ...brandSurface(colors), rtl, look, height: 1350, background: plainBg })));
+      // A designed slide of the owner's is cut down to its phone; raw screenshots go in as they are.
+      const image = view === "mockup" ? await focusDevice(await readMediaBytes(m)) : await readMediaBytes(m);
+      pngs.push(new Uint8Array(await renderProductPost({ image, view, headline: s.headline, ...brandSurface(colors), rtl, look, height: 1350, background: plainBg })));
     } else {
       pngs.push(await renderBrandCard({ headline: s.headline, body: s.body, businessName: b.business.name, colors, aspectRatio: "4:5", rtl, backgroundImage: logoBg }));
     }
