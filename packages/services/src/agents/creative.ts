@@ -282,7 +282,7 @@ ${reelSceneRules(b)}`,
   return data;
 }
 
-export async function reviseContent(b: BrandBrain, item: ContentItem, current: ContentVersion, request: string, agentRunId?: string, catalog = ""): Promise<Revision> {
+export async function reviseContent(b: BrandBrain, item: ContentItem, current: ContentVersion, request: string, agentRunId?: string, catalog = "", imageCount?: number): Promise<Revision> {
   const { data } = await generateJson(
     { businessId: b.business.id, agent: "COPYWRITER", operation: "content.revise", agentRunId, credit: { op: "text.revision" } },
     {
@@ -290,6 +290,7 @@ export async function reviseContent(b: BrandBrain, item: ContentItem, current: C
       prompt: `Current ${item.type} content:
 ${JSON.stringify({ hook: current.hook, headline: current.headline, caption: current.caption, cta: current.cta, hashtags: current.hashtags, textOverlay: current.textOverlay, visualPrompt: current.visualPrompt, script: current.script })}
 
+${imageCount === undefined ? "" : `Images actually attached to this content right now: ${imageCount}. This is the truth about what will be published: never tell the owner it has more slides, pages or images than that, even if the caption or the plan describes more.\n`}
 Owner's request: "${request}"
 
 The owner's files (ref (kind): what it shows):

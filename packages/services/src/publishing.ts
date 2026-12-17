@@ -67,8 +67,7 @@ export async function publishNow(actor: Actor, contentItemId: string) {
 function publishKind(type: string, isVideo: boolean, mediaCount: number): PublishKind {
   if (type === "REEL") return "REEL";
   if (type === "STORY") return isVideo ? "STORY_VIDEO" : "STORY_IMAGE";
-  // Instagram carousels need 2–10 items; a "carousel" left with one image (e.g. after a revision) is a single post.
-  if (mediaCount > 1) return "CAROUSEL";
+  if (type === "CAROUSEL" || mediaCount > 1) return "CAROUSEL";
   return "IMAGE";
 }
 
@@ -97,6 +96,8 @@ export async function publishContent(p: { businessId: string; contentItemId: str
   if (!version) throw new AppError("CONFLICT", "No content version", { retryable: false });
   const mainMedia = version.media.filter((m) => m.role === "main" || m.role === "slide").map((m) => m.media);
   if (!mainMedia.length) throw new AppError("PUBLISH_FAILED", "Content has no media", { retryable: false, userMessageKey: "errors.PUBLISH_NO_MEDIA" });
+  // Never publish part of a carousel: Instagram needs 2–10 slides, and a one-image "carousel" is not what was approved.
+  if (item.type === "CAROUSEL" && mainMedia.length < 2) throw new AppError("PUBLISH_FAILED", "Carousel has fewer than 2 slides", { retryable: false, userMessageKey: "errors.CAROUSEL_NEEDS_SLIDES" });
   const cover = version.media.find((m) => m.role === "cover")?.media;
 
   await prisma.publication.update({ where: { id: publication.id }, data: { status: "RUNNING", attempts: attempt } });

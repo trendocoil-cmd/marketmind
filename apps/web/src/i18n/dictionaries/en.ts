@@ -105,6 +105,7 @@ const en: Dictionary = {
     STORAGE_FAILED: "Saving the file failed. Please try again.",
     UPLOAD_REJECTED: "This file type or size isn't supported.",
     PUBLISH_NO_MEDIA: "This content has no image or video. Add media and try again.",
+    CAROUSEL_NEEDS_SLIDES: "This carousel has fewer than 2 images, so it was not published. Add images or turn it into a single post.",
     INTERNAL: "Something went wrong on our side. Please try again shortly.",
   },
 };
