@@ -25,7 +25,7 @@ export default defineMessages({
       name: "ספק", model: "מודל", priority: "עדיפות", enabled: "פעיל", apiKey: "מפתח API", keySet: "מוגדר ••••", keyEnv: "ממשתני סביבה", keyMissing: "חסר", newKey: "מפתח חדש (השאירו ריק כדי לא לשנות)", clearKey: "מחיקת המפתח", cost: "עלות ליחידה ($)", unit: "יחידה", addProvider: "הוספת ספק", status: "זמינות בפועל", mock: "מצב Mock (פיתוח)",
     },
     content: { testimonials: "המלצות לקוחות", faq: "שאלות נפוצות", businessName: "שם העסק", ownerName: "שם", review: "המלצה", result: "תוצאה", rating: "דירוג", published: "מפורסם", question: "שאלה", answer: "תשובה", category: "קטגוריה", order: "סדר", he: "עברית", en: "English", ar: "العربية" },
-    support: { subject: "נושא", from: "מאת", message: "הודעה", close: "סגירה", reopen: "פתיחה מחדש", statuses: { open: "פתוחה", pending: "ממתינה", closed: "סגורה" }, reply: "מענה במייל" },
+    support: { subject: "נושא", from: "מאת", message: "הודעה", close: "סגירה", reopen: "פתיחה מחדש", statuses: { open: "פתוחה", pending: "ממתינה", closed: "סגורה" }, reply: "מענה במייל", igMode: "חיבור אינסטגרם בליווי", igOn: "פעיל: עסקים משאירים פרטים ואתם מוסיפים אותם כבודקים ב-Meta", igOff: "כבוי: כל עסק מתחבר לבד בלחיצה (אחרי אישור Meta)", turnOn: "הפעלה", turnOff: "כיבוי" },
     errors: { source: "מקור", message: "הודעה", resolve: "סומן כטופל", resolveAll: "סימון הכל כטופל", jobs: "משימות שנכשלו", job: "משימה", attempts: "ניסיונות", audit: "יומן ביקורת", action: "פעולה", actor: "מבצע" },
   },
   en: {
@@ -52,7 +52,7 @@ export default defineMessages({
       name: "Provider", model: "Model", priority: "Priority", enabled: "Enabled", apiKey: "API key", keySet: "Set ••••", keyEnv: "From environment", keyMissing: "Missing", newKey: "New key (leave empty to keep)", clearKey: "Remove key", cost: "Cost per unit ($)", unit: "Unit", addProvider: "Add provider", status: "Effective availability", mock: "Mock mode (development)",
     },
     content: { testimonials: "Testimonials", faq: "FAQ", businessName: "Business name", ownerName: "Name", review: "Review", result: "Result", rating: "Rating", published: "Published", question: "Question", answer: "Answer", category: "Category", order: "Order", he: "עברית", en: "English", ar: "العربية" },
-    support: { subject: "Subject", from: "From", message: "Message", close: "Close", reopen: "Reopen", statuses: { open: "Open", pending: "Pending", closed: "Closed" }, reply: "Reply by email" },
+    support: { subject: "Subject", from: "From", message: "Message", close: "Close", reopen: "Reopen", statuses: { open: "Open", pending: "Pending", closed: "Closed" }, reply: "Reply by email", igMode: "Assisted Instagram connection", igOn: "On: businesses leave details and you add them as testers on Meta", igOff: "Off: every business connects on its own (after Meta approval)", turnOn: "Turn on", turnOff: "Turn off" },
     errors: { source: "Source", message: "Message", resolve: "Mark resolved", resolveAll: "Resolve all", jobs: "Failed jobs", job: "Job", attempts: "Attempts", audit: "Audit log", action: "Action", actor: "Actor" },
   },
   ar: {
@@ -79,7 +79,7 @@ export default defineMessages({
       name: "المزوّد", model: "النموذج", priority: "الأولوية", enabled: "مفعّل", apiKey: "مفتاح API", keySet: "مُعيّن ••••", keyEnv: "من متغيرات البيئة", keyMissing: "مفقود", newKey: "مفتاح جديد (اتركه فارغًا للإبقاء)", clearKey: "حذف المفتاح", cost: "التكلفة لكل وحدة ($)", unit: "الوحدة", addProvider: "إضافة مزوّد", status: "التوفر الفعلي", mock: "وضع تجريبي (تطوير)",
     },
     content: { testimonials: "توصيات العملاء", faq: "الأسئلة الشائعة", businessName: "اسم المشروع", ownerName: "الاسم", review: "التوصية", result: "النتيجة", rating: "التقييم", published: "منشور", question: "السؤال", answer: "الإجابة", category: "الفئة", order: "الترتيب", he: "עברית", en: "English", ar: "العربية" },
-    support: { subject: "الموضوع", from: "من", message: "الرسالة", close: "إغلاق", reopen: "إعادة فتح", statuses: { open: "مفتوحة", pending: "قيد الانتظار", closed: "مغلقة" }, reply: "الرد بالبريد" },
+    support: { subject: "الموضوع", from: "من", message: "الرسالة", close: "إغلاق", reopen: "إعادة فتح", statuses: { open: "مفتوحة", pending: "قيد الانتظار", closed: "مغلقة" }, reply: "الرد بالبريد", igMode: "ربط إنستغرام بمرافقة", igOn: "مفعّل: الأعمال تترك التفاصيل وأنتم تضيفونها كمختبرين في Meta", igOff: "متوقف: كل عمل يربط حسابه بنفسه (بعد موافقة Meta)", turnOn: "تفعيل", turnOff: "إيقاف" },
     errors: { source: "المصدر", message: "الرسالة", resolve: "تمت المعالجة", resolveAll: "معالجة الكل", jobs: "مهام فاشلة", job: "المهمة", attempts: "المحاولات", audit: "سجل التدقيق", action: "الإجراء", actor: "المنفّذ" },
   },
 });

@@ -7,6 +7,7 @@ import { audit } from "@marketmind/services/audit";
 import { deleteAllSessions } from "@marketmind/services/auth";
 import { adminSetSubscription } from "@marketmind/services/billing";
 import { grantCredits } from "@marketmind/services/entitlements";
+import { setInstagramAssisted } from "@marketmind/services/social/assisted";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { formAction } from "@/lib/action";
@@ -181,6 +182,13 @@ export const setTicketStatusAction = formAction(z.object({ ticketId: id, status:
   const a = await adminCtx();
   await prisma.supportTicket.update({ where: { id: ticketId }, data: { status } });
   await done(a.user.id, "ticket_status", { ticketId, status }, "/admin/support");
+});
+
+/** Assisted Instagram connection on/off (off once Meta approves the app and anyone can log in). */
+export const setInstagramModeAction = formAction(z.object({ assisted: z.enum(["1", "0"]) }), async ({ assisted }) => {
+  const a = await adminCtx({ superOnly: true });
+  await setInstagramAssisted(assisted === "1");
+  await done(a.user.id, "instagram_mode", { assisted }, "/admin/support");
 });
 
 export const resolveErrorAction = formAction(z.object({ errorId: id.optional(), all: z.literal("1").optional() }), async ({ errorId, all }) => {

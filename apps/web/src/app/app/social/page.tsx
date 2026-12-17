@@ -1,5 +1,7 @@
 import { prisma } from "@marketmind/db";
 import { isMockSocial } from "@marketmind/services/social/connections";
+import { instagramAssisted, pendingInstagramRequest } from "@marketmind/services/social/assisted";
+import { AssistedInstagram } from "@/components/social/assisted-instagram";
 import { CheckCircle2, ShieldCheck, TriangleAlert } from "lucide-react";
 import type { Metadata } from "next";
 import Image from "next/image";
@@ -33,6 +35,10 @@ export default async function SocialPage({ searchParams }: PageProps<"/app/socia
   const ig = connections.filter((c) => c.platform === "INSTAGRAM");
   const msg = MESSAGES.find((m) => m === sp.social);
   const connectHref = "/api/social/instagram/connect?back=/app/social";
+  // Meta app still in development mode: the first connection is set up with the platform team.
+  const assisted = canManage && !ig.length && (await instagramAssisted());
+  const assistedTexts = assisted ? (await getMessages("onboarding", locale)).social.assisted : null;
+  const pending = assisted ? Boolean(await pendingInstagramRequest(ctx.business.id)) : false;
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
@@ -51,10 +57,15 @@ export default async function SocialPage({ searchParams }: PageProps<"/app/socia
             <h2 className="text-lg font-semibold">{t.instagram}</h2>
             <p className="text-sm text-muted">{t.expires}</p>
           </div>
-          {canManage && (
+          {canManage && !assisted && (
             <a href={connectHref} className={buttonVariants({ variant: ig.length ? "secondary" : "gradient" })}>{ig.length ? t.reconnect : t.connect}</a>
           )}
         </div>
+        {assistedTexts && (
+          <div className="border-b border-border p-6">
+            <AssistedInstagram t={assistedTexts} pending={pending} connectHref={connectHref} defaultPhone={ctx.business.phone ?? undefined} />
+          </div>
+        )}
         {ig.length > 0 && (
           <ul className="divide-y divide-border">
             {ig.map((c) => (

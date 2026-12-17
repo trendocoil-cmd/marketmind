@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useActionState, useState, useTransition } from "react";
 import { InstagramIcon } from "@/components/icons";
+import { AssistedInstagram } from "@/components/social/assisted-instagram";
 import { MediaThumb, Uploader, type UploadedMedia } from "@/components/media/uploader";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ChipGroup, ColorPicker } from "@/components/ui/chips";
@@ -242,7 +243,7 @@ export function AssetsStep({ t, assets, embedded }: { t: T; assets: AssetItem[];
   );
 }
 
-export function SocialStep({ t, connected, mock, status }: { t: T; connected: string | null; mock: boolean; status?: string }) {
+export function SocialStep({ t, connected, mock, status, assisted }: { t: T; connected: string | null; mock: boolean; status?: string; assisted?: { pending: boolean; phone?: string } | null }) {
   const statusMsg = status === "denied" ? t.social.denied : status === "error" || status === "no_account" ? t.social.error : status === "limit" ? t.social.limit : null;
   return (
     <StepShell title={t.social.title} subtitle={t.social.subtitle}>
@@ -254,6 +255,8 @@ export function SocialStep({ t, connected, mock, status }: { t: T; connected: st
           </span>
           {connected ? (
             <p className="flex items-center gap-2 text-lg font-semibold text-emerald-700"><CheckCircle2 className="size-5" />{fmt(t.social.connected, { username: connected })}</p>
+          ) : assisted ? (
+            <AssistedInstagram t={t.social.assisted} pending={assisted.pending} defaultPhone={assisted.phone} connectHref="/api/social/instagram/connect?back=/onboarding?step=6" />
           ) : (
             <>
               <a href="/api/social/instagram/connect?back=/onboarding?step=6" className={buttonVariants({ variant: "gradient", size: "lg" })}>
@@ -270,7 +273,7 @@ export function SocialStep({ t, connected, mock, status }: { t: T; connected: st
           </ul>
         </div>
         <form action={() => nextStep(6)}>
-          <Footer t={t} step={6} submitLabel={connected ? t.saveContinue : t.skip} />
+          <Footer t={t} step={6} submitLabel={connected || assisted?.pending ? t.saveContinue : t.skip} />
         </form>
       </div>
     </StepShell>

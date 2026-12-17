@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@marketmind/db";
 import { getActiveSubscription } from "@marketmind/services/entitlements";
 import { isMockSocial } from "@marketmind/services/social/connections";
+import { instagramAssisted, pendingInstagramRequest } from "@marketmind/services/social/assisted";
 import { fmt } from "@/i18n/messages/define";
 import { getLocale, getMessages } from "@/i18n/server";
 import { cn } from "@/lib/cn";
@@ -57,7 +58,8 @@ export default async function OnboardingPage({ searchParams }: PageProps<"/onboa
     }
     case 6: {
       const conn = await prisma.socialConnection.findFirst({ where: { businessId: business!.id, platform: "INSTAGRAM", status: "CONNECTED" } });
-      content = <SocialStep t={t} connected={conn ? (conn.username ?? conn.displayName ?? "instagram") : null} mock={isMockSocial()} status={typeof sp.social === "string" ? sp.social : undefined} />;
+      const assisted = !conn && (await instagramAssisted()) ? { pending: Boolean(await pendingInstagramRequest(business!.id)), phone: business!.phone ?? undefined } : null;
+      content = <SocialStep t={t} connected={conn ? (conn.username ?? conn.displayName ?? "instagram") : null} mock={isMockSocial()} status={typeof sp.social === "string" ? sp.social : undefined} assisted={assisted} />;
       break;
     }
     default: {
