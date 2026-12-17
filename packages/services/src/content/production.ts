@@ -272,6 +272,8 @@ interface RenderScene {
   endCard?: boolean;
   /** Footage the scene used (ai_video / presenter), kept so an edit can reuse it. */
   clipMediaId?: string;
+  /** ai_video: the owner's real photo the clip is animated from (the very spot the scene is about). */
+  frameId?: string;
 }
 
 /** A voiceover line without its delivery tags ("[warmly] …"): what the captions show. */
@@ -298,6 +300,11 @@ export async function generateReel(businessId: string, contentItemId: string, ag
       const b = await loadBrandBrain(businessId);
       const seed = await latestVersion(contentItemId);
       const { images, videos, catalog } = await reelPool(businessId, seed, agentRunId);
+      // A Reel shows the business's real place and products: with no photo or video of theirs at all, nothing is invented.
+      if (!images.length && !videos.length) {
+        await askForRealMedia(b, item);
+        throw new AppError("VALIDATION", "This Reel needs the business's real photos or videos", { retryable: false, userMessageKey: "errors.NEEDS_OWNER_MEDIA" });
+      }
       const targetSec = item.reel?.durationSec && item.reel.durationSec >= 10 ? Math.min(90, item.reel.durationSec) : DEFAULT_REEL_SEC;
       // Cheap early stop (before any writing/voice is paid for) when there is clearly no video budget left.
       if (await hasRealProvider("VIDEO")) {
@@ -417,6 +424,8 @@ async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, 
       if (m) scene.mediaId = m.id;
       else scene.source = "card";
     }
+    // An AI clip is animated from the owner's photo the writer chose for it: their real place, not an invented one.
+    if (scene.source === "ai_video" && named?.kind === "IMAGE" && (mediaView(named) ?? "photo") === "photo") scene.frameId = named.id;
     if (scene.mediaId) used.add(scene.mediaId);
     // The end card is always the brand slide with the real logo and the CTA.
     if (i === script.scenes.length - 1 && script.scenes.length > 1) {
@@ -573,7 +582,10 @@ async function startReelRender(b: BrandBrain, item: ContentItem, version: Conten
       }
       // Start frame: the owner's real photo when there is one, so the AI animates *their* product / place.
       // Only a real camera photo can be a start frame: an animated screenshot turns into fake hands holding fake phones.
-      const frame = photos.length ? photos[im++ % photos.length]! : null;
+      // The photo the writer chose for this scene; else the next photo no other scene uses.
+      const usedFrames = new Set(plan.map((p) => p.frameId ?? p.mediaId).filter(Boolean));
+      const frame = photos.find((m) => m.id === scene.frameId) ?? photos.find((m) => !usedFrames.has(m.id)) ?? (photos.length ? photos[im++ % photos.length]! : null);
+      if (frame) scene.frameId = frame.id;
       if (!videoOn) {
         // Demo / dev: no video vendor → the owner's photo (slow push-in) or a branded card.
         if (frame) Object.assign(scene, { source: "uploaded_image", mediaId: frame.id });

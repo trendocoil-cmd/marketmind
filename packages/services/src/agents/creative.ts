@@ -39,7 +39,7 @@ export const ReelScriptSchema = z.object({
     z.object({
       visual: z.string().describe("what we see, ALWAYS in English (it is the brief for the camera / video model): for people say who exactly (woman/man, age, look), where, the one action, and the camera framing"),
       source: z.enum(["uploaded_video", "uploaded_image", "ai_video", "presenter", "card"]).describe("card = the final end card only (real logo + CTA)"),
-      mediaRef: z.string().describe("for uploaded_image / uploaded_video: the ref of the owner's file to show (e.g. img3, vid1) — pick the one whose description fits this scene; empty string otherwise"),
+      mediaRef: z.string().describe("for uploaded_image / uploaded_video: the ref of the owner's file to show (e.g. img3, vid1) — pick the one whose description fits this scene. For ai_video: the owner's real PHOTO the clip brings to life (the very place / product / spot the scene is about). Empty string otherwise"),
       voiceover: z.string(),
       overlay: z.string().describe("on-screen text"),
       durationSec: z.number(),
@@ -252,7 +252,7 @@ export async function writeReelScript(b: BrandBrain, item: ContentItem, seed: Co
 function reelSceneRules(b: BrandBrain): string {
   return `Scene sources:
 - "uploaded_video"/"uploaded_image": the owner's real media (only when it exists). The only way to show this business's own app/software screens, real products, place or team.
-- "ai_video": generated footage (costly: AT MOST 3 ai_video scenes per Reel; every other scene uses the owner's media or the end card), only for people / places / moments (e.g. an empty treatment room, a therapist glancing at the clock). It can't show screens, logos or readable text, and must never stand in for this business's own product or app: describe phones from the back or face-down, never their screen. Keep each shot physically simple and natural (one action, real-world logic: a phone at the ear shows its back). The people fit the audience and the story (e.g. a nail salon: women), and the same person looks the same in every scene.
+- "ai_video": generated footage (costly: AT MOST 3 ai_video scenes per Reel; every other scene uses the owner's media or the end card). It is animated FROM one of the owner's real photos (set mediaRef to the photo whose description shows exactly that spot: the counter, the storefront, the dish), so the place in the clip is their real place. Without a fitting photo an ai_video may only show a generic moment (hands, a customer's face, a phone face-down), never this business's place, products or team. Only for people / places / moments (e.g. an empty treatment room, a therapist glancing at the clock). It can't show screens, logos or readable text, and must never stand in for this business's own product or app: describe phones from the back or face-down, never their screen. Keep each shot physically simple and natural (one action, real-world logic: a phone at the ear shows its back). The people fit the audience and the story (e.g. a nail salon: women), and the same person looks the same in every scene.
 - "card": ONLY the final scene (end card: the real logo + the CTA). Never use plain text slides anywhere else: every other scene shows something real — the owner's screens/photos for the product, "ai_video" for people and moments.
 - "presenter": only if the topic needs someone talking to camera.
 Write like a senior motion designer: a strong visual hook, one idea per scene, varied shots, overlays short and readable, every scene earning its place.
