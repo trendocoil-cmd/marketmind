@@ -14,7 +14,7 @@ import { brandSurface, mediaUrl, readMediaBytes, renderBrandCard, saveGenerated,
 import { openMotionStudio, type MotionStudio } from "./motion";
 import { composeReel, cutAudio, renderProductPost, speedAudio, speedVideo, extractCover, mediaDuration, renderScreenScene, silences, synthWhoosh, toPng, type ComposeScene } from "./compose";
 import { notify } from "../notifications";
-import { brandLook, describeMedia, mediaView } from "./media-insight";
+import { brandLook, brandTemplates, describeMedia, isTemplate, mediaView } from "./media-insight";
 import { hasDigits, westernDigits } from "./digits";
 import { submitForApproval } from "./workflow";
 
@@ -54,9 +54,10 @@ async function brandMedia(businessId: string) {
   const filed = new Set([...assets.map((a) => a.mediaId), ...(biz?.logoMediaId ? [biz.logoMediaId] : [])]);
   const library = (await prisma.mediaFile.findMany({ where: { businessId, kind: "IMAGE", source: "UPLOADED", deletedAt: null }, orderBy: { createdAt: "desc" }, take: 40 }))
     .filter((m) => !filed.has(m.id) && !m.tags.some((t) => /logo|icon/i.test(t)) && !/logo|icon|favicon|לוגו|شعار/i.test(m.fileName ?? ""));
+  // The owner's design templates are backgrounds to build on, never content to show.
   return {
-    productImages: assets.filter((a) => a.type === "PRODUCT_IMAGE").map((a) => a.media),
-    businessImages: [...assets.filter((a) => a.type === "BUSINESS_IMAGE").map((a) => a.media), ...library],
+    productImages: assets.filter((a) => a.type === "PRODUCT_IMAGE" && !isTemplate(a.media)).map((a) => a.media),
+    businessImages: [...assets.filter((a) => a.type === "BUSINESS_IMAGE" && !isTemplate(a.media)).map((a) => a.media), ...library.filter((m) => !isTemplate(m))],
     videos: assets.filter((a) => a.type === "VIDEO" || a.media.kind === "VIDEO").map((a) => a.media),
     logo: assets.find((a) => a.type === "LOGO")?.media ?? null,
   };
@@ -89,6 +90,7 @@ async function designProductPost(b: BrandBrain, item: ContentItem, media: MediaF
     rtl: b.locale !== "en",
     look: await brandLook(b.business.id).catch(() => null),
     height,
+    background: await templateBytes((await brandTemplates(b.business.id, aspect === "9:16" ? "9:16" : aspect === "4:5" ? "4:5" : "1:1")).plain),
   });
   return saveUpload({ businessId: b.business.id, fileName: `post-${item.id}.png`, declaredMime: "image/png", bytes: new Uint8Array(png), tags: ["ai", "visual", "designed"], source: "GENERATED" });
 }
@@ -106,6 +108,10 @@ async function designCarousel(b: BrandBrain, item: ContentItem, copy: Pick<PostC
   const colors = b.profile?.brandColors ?? [];
   const rtl = b.locale !== "en";
   const look = await brandLook(b.business.id).catch(() => null);
+  // The owner's own templates are the slides' pages: with their logo for text slides, clean for screens and the end slide.
+  const tpl = await brandTemplates(b.business.id, "4:5");
+  const plainBg = await templateBytes(tpl.plain);
+  const logoBg = (await templateBytes(tpl.logo)) ?? plainBg;
   const used = new Set<string>();
   const pngs: Uint8Array[] = [];
   for (const s of plan.slides.slice(0, 8)) {
@@ -113,21 +119,25 @@ async function designCarousel(b: BrandBrain, item: ContentItem, copy: Pick<PostC
     if (m && !used.has(m.id)) {
       used.add(m.id);
       const view = (isScreen(m) ? mediaView(m) : "mockup") as "mobile_screen" | "desktop_screen" | "mockup";
-      pngs.push(new Uint8Array(await renderProductPost({ image: await readMediaBytes(m), view, headline: s.headline, ...brandSurface(colors), rtl, look, height: 1350 })));
+      pngs.push(new Uint8Array(await renderProductPost({ image: await readMediaBytes(m), view, headline: s.headline, ...brandSurface(colors), rtl, look, height: 1350, background: plainBg })));
     } else {
-      pngs.push(await renderBrandCard({ headline: s.headline, body: s.body, businessName: b.business.name, colors, aspectRatio: "4:5", rtl }));
+      pngs.push(await renderBrandCard({ headline: s.headline, body: s.body, businessName: b.business.name, colors, aspectRatio: "4:5", rtl, backgroundImage: logoBg }));
     }
   }
   const logoMedia = (await brandMedia(b.business.id)).logo;
   const logo = logoMedia ? await toPng(await readMediaBytes(logoMedia), 340).catch(() => undefined) : undefined;
   const site = b.business.website ? b.business.website.replace(/^https?:\/\//, "").replace(/\/$/, "") : undefined;
-  pngs.push(await renderBrandCard({ headline: plan.closingLine || copy.headline || b.business.name, cta: copy.cta, logo, sub: site, businessName: b.business.name, colors, aspectRatio: "4:5", rtl, background: "#ffffff" }));
+  pngs.push(await renderBrandCard({ headline: plan.closingLine || copy.headline || b.business.name, cta: copy.cta, logo, sub: site, businessName: b.business.name, colors, aspectRatio: "4:5", rtl, background: "#ffffff", backgroundImage: plainBg }));
   const links: MediaLink[] = [];
   for (const [i, png] of pngs.entries()) {
     const f = await saveUpload({ businessId: b.business.id, fileName: `carousel-${item.id}-${i + 1}.png`, declaredMime: "image/png", bytes: png, tags: ["ai", "visual", "designed", "slide"], source: "GENERATED" });
     links.push({ mediaId: f.id, role: i === 0 ? "main" : "slide", position: i });
   }
   return { links, plan };
+}
+
+async function templateBytes(m: MediaFile | null): Promise<Uint8Array | undefined> {
+  return m ? readMediaBytes(m).catch(() => undefined) : undefined;
 }
 
 /** Owner screenshots/mockups (not photos) are designed into a post; photos are posted as they are. */
@@ -332,9 +342,11 @@ async function reelPool(businessId: string, seed: Awaited<ReturnType<typeof late
   const byAge = (a: MediaFile, z: MediaFile) => a.createdAt.getTime() - z.createdAt.getTime() || a.id.localeCompare(z.id);
   // Pictures the owner had edited for a Reel stay available, so an edit is never paid for twice.
   const edited = await prisma.mediaFile.findMany({ where: { businessId, kind: "IMAGE", deletedAt: null, tags: { has: "edited" } }, orderBy: { createdAt: "desc" }, take: 6 });
-  const images = uniq([...seedReal.filter((m) => m.kind === "IMAGE"), ...edited, ...media.productImages, ...media.businessImages]).sort(byAge).slice(0, 20);
+  let images = uniq([...seedReal.filter((m) => m.kind === "IMAGE"), ...edited, ...media.productImages, ...media.businessImages]).sort(byAge).slice(0, 20);
   // Like a designer, look through the folder first: what is each photo / screenshot?
   await describeMedia(businessId, images, agentRunId);
+  // Freshly described templates leave the pool too.
+  images = images.filter((m) => !isTemplate(m));
   const catalog = [
     ...images.map((m, k) => `img${k + 1} (${mediaView(m) ?? "photo"}): ${m.altText || m.fileName}`),
     ...videos.slice(0, 10).map((m, k) => `vid${k + 1} (video): ${m.altText || m.fileName}`),
@@ -809,7 +821,7 @@ export async function composeReelJob(p: JobPayloads["reel.compose"]) {
             kind = "video";
             path = join(workDir, `scene-${i}.mp4`);
             await writeFile(path, bytes);
-          } else if (view && view !== "photo") {
+          } else if (view && view !== "photo" && view !== "template") {
             // A real screenshot → designed product shot (device on the brand backdrop, headline above, motion).
             look ??= await brandLook(b.business.id).catch(() => null);
             const surf = brandSurface(b.profile?.brandColors ?? []);

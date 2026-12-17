@@ -11,12 +11,13 @@ import { activeConnection, credentialsOf, socialProvider } from "../social/conne
  * real screenshot / photo for each scene (a designer knows what is in the folder) and the composer can frame it:
  *  - "mobile_screen" / "desktop_screen": a raw app or web screenshot → shown inside a phone / browser frame,
  *  - "mockup": an already designed graphic (devices, cards) → shown as is, floating,
- *  - "photo": a real photo → full-bleed.
+ *  - "photo": a real photo → full-bleed,
+ *  - "template": the owner's empty branded background (maybe with their logo): designs are built ON it, never shown as content.
  * The kind is stored as a tag (`view:<kind>`), the description in altText. Never re-runs for a described file.
  */
 const log = createLogger("media-insight");
 
-export const MEDIA_VIEWS = ["mobile_screen", "desktop_screen", "mockup", "photo"] as const;
+export const MEDIA_VIEWS = ["mobile_screen", "desktop_screen", "mockup", "photo", "template"] as const;
 export type MediaView = (typeof MEDIA_VIEWS)[number];
 
 const InsightSchema = z.object({
@@ -25,6 +26,8 @@ const InsightSchema = z.object({
       ref: z.string(),
       view: z.enum(MEDIA_VIEWS),
       description: z.string().describe("one short English sentence: what it shows (which screen / feature / product / place), so a video editor can pick it"),
+      templateLogo: z.boolean().describe("template only: the business logo is printed on it"),
+      templateCard: z.boolean().describe("template only: it has a big empty card/box placeholder"),
     }),
   ),
 });
@@ -49,20 +52,21 @@ export async function describeMedia(businessId: string, files: MediaFile[], agen
       { businessId, agent: "REEL_CREATOR", operation: "media.describe", agentRunId },
       {
         system: "You catalogue a small business's own media for its video editor. Be precise and short.",
-        prompt: `There are ${todo.length} images, in order: ${todo.map((_, i) => `img${i + 1}`).join(", ")}. For each, return its ref, its view (mobile_screen = a raw phone app/web screenshot; desktop_screen = a raw desktop/browser screenshot; mockup = an already designed marketing graphic, e.g. devices or cards composed on a background; photo = a real camera photo) and a one-sentence description of what it shows.`,
+        prompt: `There are ${todo.length} images, in order: ${todo.map((_, i) => `img${i + 1}`).join(", ")}. For each, return its ref, its view (mobile_screen = a raw phone app/web screenshot; desktop_screen = a raw desktop/browser screenshot; mockup = an already designed marketing graphic, e.g. devices or cards composed on a background; photo = a real camera photo; template = an EMPTY branded background or layout with no real content, maybe with the logo, soft shapes or an empty card, made to put text/screens on) and for templates whether the logo is on it and whether it has an empty card; a one-sentence description of what it shows.`,
         schema: InsightSchema,
         schemaName: "media_insight",
         images,
         effort: "low",
         maxTokens: 2000,
       },
-      () => ({ items: todo.map((_, i) => ({ ref: `img${i + 1}`, view: "photo" as const, description: "" })) }),
+      () => ({ items: todo.map((_, i) => ({ ref: `img${i + 1}`, view: "photo" as const, description: "", templateLogo: false, templateCard: false })) }),
     );
     for (const [i, m] of todo.entries()) {
       const it = data.items.find((x) => x.ref === `img${i + 1}`);
       if (!it) continue;
-      await prisma.mediaFile.update({ where: { id: m.id }, data: { tags: { push: `view:${it.view}` }, altText: it.description.slice(0, 300) || m.altText } });
-      m.tags.push(`view:${it.view}`);
+      const tags = [`view:${it.view}`, ...(it.view === "template" ? [...(it.templateLogo ? ["tpl:logo"] : []), ...(it.templateCard ? ["tpl:card"] : [])] : [])];
+      await prisma.mediaFile.update({ where: { id: m.id }, data: { tags: { push: tags }, altText: it.description.slice(0, 300) || m.altText } });
+      m.tags.push(...tags);
       m.altText = it.description.slice(0, 300) || m.altText;
     }
   } catch (err) {
@@ -144,4 +148,17 @@ function sampleLook({ raw, W, H }: { raw: Buffer; W: number; H: number }): Look 
   const steady = Math.max(...base.map((n, k) => Math.abs(n - right[k]!))) <= 10;
   if (!light(base) || !light(top) || !light(bottom) || !steady) return null;
   return { base: hex(base), glowTop: hex(top), glowBottom: hex(bottom) };
+}
+
+export const isTemplate = (m: Pick<MediaFile, "tags">) => mediaView(m) === "template";
+
+/**
+ * The owner's own design templates for one canvas shape: `plain` (no logo, for screens and the end slide) and
+ * `logo` (their logo printed on it, for text slides). Cards are skipped: text is laid out on the open page.
+ */
+export async function brandTemplates(businessId: string, aspect: "4:5" | "9:16" | "1:1"): Promise<{ plain: MediaFile | null; logo: MediaFile | null }> {
+  const all = await prisma.mediaFile.findMany({ where: { businessId, kind: "IMAGE", deletedAt: null, tags: { has: "view:template" } }, orderBy: { createdAt: "desc" } });
+  const want = aspect === "4:5" ? 1.25 : aspect === "9:16" ? 16 / 9 : 1;
+  const fits = all.filter((m) => !m.tags.includes("tpl:card") && m.width && m.height && Math.abs(m.height / m.width - want) < 0.06);
+  return { plain: fits.find((m) => !m.tags.includes("tpl:logo")) ?? null, logo: fits.find((m) => m.tags.includes("tpl:logo")) ?? null };
 }

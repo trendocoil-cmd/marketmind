@@ -358,7 +358,7 @@ export async function extractCover(videoPath: string, outPath: string, atSec = 1
 /** The backdrop of the owner's own ad (sampled from their video): page colour and two soft corner shapes. */
 export interface ScreenLook { base: string; glowTop: string; glowBottom: string }
 
-export async function renderScreenScene(opts: { image: Uint8Array; view: "mobile_screen" | "desktop_screen" | "mockup"; headline: string; accent: string; surface: string; ink: string; rtl: boolean; dir: string; key: string; look?: ScreenLook | null; height?: number; deviceBottom?: number }): Promise<{ base: string; layers: ComposeLayer[] }> {
+export async function renderScreenScene(opts: { image: Uint8Array; view: "mobile_screen" | "desktop_screen" | "mockup"; headline: string; accent: string; surface: string; ink: string; rtl: boolean; dir: string; key: string; look?: ScreenLook | null; height?: number; deviceBottom?: number; background?: Uint8Array }): Promise<{ base: string; layers: ComposeLayer[] }> {
   const { accent, ink } = opts;
   // Canvas: a 9:16 Reel scene by default; a post passes its own height (no subtitles, so the device can go lower).
   const H = opts.height ?? 1920;
@@ -368,7 +368,10 @@ export async function renderScreenScene(opts: { image: Uint8Array; view: "mobile
   const backdrop = lk
     ? `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="${lk.base}"/><circle cx="${W * 0.86}" cy="${H * 0.04}" r="${W * 0.52}" fill="${lk.glowTop}"/><circle cx="${W * 0.04}" cy="${H * 1.0}" r="${W * 0.46}" fill="${lk.glowBottom}"/></svg>`
     : `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#ffffff"/></svg>`;
-  await writeFile(base, await sharp(Buffer.from(backdrop)).png().toBuffer());
+  // The owner's own template, when they uploaded one, is the page itself.
+  await writeFile(base, opts.background
+    ? await sharp(Buffer.from(opts.background), { limitInputPixels: 80_000_000 }).rotate().resize(W, H, { fit: "cover" }).png().toBuffer()
+    : await sharp(Buffer.from(backdrop)).png().toBuffer());
 
   // Headline layer.
   const lines = wrap(clean(opts.headline), 18, 2);
@@ -453,7 +456,7 @@ export async function renderScreenScene(opts: { image: Uint8Array; view: "mobile
 }
 
 /** A designed product post (one still image): the owner's real screenshot in its device on their ad backdrop. */
-export async function renderProductPost(opts: { image: Uint8Array; view: "mobile_screen" | "desktop_screen" | "mockup"; headline: string; accent: string; surface: string; ink: string; rtl: boolean; look?: ScreenLook | null; height: number }): Promise<Buffer> {
+export async function renderProductPost(opts: { image: Uint8Array; view: "mobile_screen" | "desktop_screen" | "mockup"; headline: string; accent: string; surface: string; ink: string; rtl: boolean; look?: ScreenLook | null; height: number; background?: Uint8Array }): Promise<Buffer> {
   const dir = await mkdtemp(join(tmpdir(), "mm-post-"));
   try {
     const r = await renderScreenScene({ ...opts, dir, key: "post", deviceBottom: opts.height - 70 });

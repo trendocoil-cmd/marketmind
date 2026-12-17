@@ -163,7 +163,7 @@ export function brandSurface(colors: string[]): { accent: string; surface: strin
  * Used when no image provider is configured, for text/claim slides in Reels, and as the Reel end card
  * (`logo` = the business's real logo, `cta` = a pill button, `sub` = e.g. the website).
  */
-export async function renderBrandCard(opts: { headline: string; body?: string; sub?: string; cta?: string; logo?: Uint8Array; businessName: string; colors: string[]; aspectRatio: keyof typeof SIZES; rtl: boolean; background?: string }): Promise<Uint8Array> {
+export async function renderBrandCard(opts: { headline: string; body?: string; backgroundImage?: Uint8Array; sub?: string; cta?: string; logo?: Uint8Array; businessName: string; colors: string[]; aspectRatio: keyof typeof SIZES; rtl: boolean; background?: string }): Promise<Uint8Array> {
   opts = { ...opts, headline: westernDigits(opts.headline), body: opts.body && westernDigits(opts.body), sub: opts.sub && westernDigits(opts.sub), cta: opts.cta && westernDigits(opts.cta) };
   const [w, h] = SIZES[opts.aspectRatio];
   // Accent: the brand's most saturated/darker colour; surface: its light tint when it has one, else near-white.
@@ -187,18 +187,21 @@ export async function renderBrandCard(opts: { headline: string; body?: string; s
   const ctaW = opts.cta ? Math.min(w - 160, 120 + Math.round(opts.cta.length * ctaSize * 0.56)) : 0;
   const ctaY = startY + blockH + 150;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-  <rect width="${w}" height="${h}" fill="${end ? (opts.background ?? "#ffffff") : surface}"/>
+  ${opts.backgroundImage ? "" : `<rect width="${w}" height="${h}" fill="${end ? (opts.background ?? "#ffffff") : surface}"/>`}
   <rect x="${x - 60}" y="${startY - fontSize - 70}" width="120" height="12" rx="6" fill="${accent}"/>
   <g font-family="${font}" text-anchor="middle" ${dir}>
     ${lines.map((l, i) => `<text x="${x}" y="${startY + i * lh}" font-size="${fontSize}" font-weight="800" fill="${ink}">${escapeXml(l)}</text>`).join("\n    ")}
     ${bodyLines.map((l, i) => `<text x="${x}" y="${startY + blockH + 90 + i * bodyLh}" font-size="44" font-weight="400" fill="${ink}" opacity="0.72">${escapeXml(l)}</text>`).join("\n    ")}
     ${opts.cta ? `<rect x="${x - ctaW / 2}" y="${ctaY - 62}" width="${ctaW}" height="104" rx="52" fill="${accent}"/><text x="${x}" y="${ctaY + 4}" font-size="${ctaSize}" font-weight="700" fill="#ffffff">${escapeXml(opts.cta.slice(0, 70))}</text>` : ""}
     ${opts.sub ? `<text x="${x}" y="${opts.cta ? ctaY + 130 : startY + blockH + 110}" font-size="40" font-weight="500" fill="${ink}" opacity="0.7" direction="ltr">${escapeXml(opts.sub.slice(0, 60))}</text>` : ""}
-    ${opts.logo ? "" : `<text x="${x}" y="${h - 110}" font-size="36" font-weight="600" fill="${ink}" opacity="0.55">${escapeXml(opts.businessName)}</text>`}
+    ${opts.logo || opts.backgroundImage ? "" : `<text x="${x}" y="${h - 110}" font-size="36" font-weight="600" fill="${ink}" opacity="0.55">${escapeXml(opts.businessName)}</text>`}
   </g>
 </svg>`;
   const sharp = (await import("sharp")).default;
-  let img = sharp(Buffer.from(svg));
+  // On the owner's own template the text is laid over their page (their logo and shapes stay as designed).
+  let img = opts.backgroundImage
+    ? sharp(await sharp(Buffer.from(opts.backgroundImage), { limitInputPixels: 80_000_000 }).rotate().resize(w, h, { fit: "cover" }).composite([{ input: Buffer.from(svg) }]).png().toBuffer())
+    : sharp(Buffer.from(svg));
   if (opts.logo) {
     const size = Math.round(w * 0.3);
     const logo = await sharp(Buffer.from(opts.logo)).resize(size, size, { fit: "inside" }).png().toBuffer();
