@@ -67,7 +67,8 @@ export async function publishNow(actor: Actor, contentItemId: string) {
 function publishKind(type: string, isVideo: boolean, mediaCount: number): PublishKind {
   if (type === "REEL") return "REEL";
   if (type === "STORY") return isVideo ? "STORY_VIDEO" : "STORY_IMAGE";
-  if (type === "CAROUSEL" || mediaCount > 1) return "CAROUSEL";
+  // Instagram carousels need 2–10 items; a "carousel" left with one image (e.g. after a revision) is a single post.
+  if (mediaCount > 1) return "CAROUSEL";
   return "IMAGE";
 }
 
