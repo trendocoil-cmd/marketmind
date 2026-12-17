@@ -46,7 +46,8 @@ export async function enqueue<N extends JobName>(name: N, payload: JobPayloads[N
     removeOnComplete: { age: 7 * 24 * 3600, count: 5000 },
     removeOnFail: { age: 30 * 24 * 3600 },
     delay: opts.delayMs,
-    jobId: opts.jobId,
+    // BullMQ rejects ":" in custom ids ("Custom Id cannot contain :"); keep callers' readable ids working.
+    jobId: opts.jobId?.replace(/:/g, "_"),
     priority: opts.priority,
   };
   return getQueue(JOB_QUEUE[name]).add(name, payload, jobOpts);

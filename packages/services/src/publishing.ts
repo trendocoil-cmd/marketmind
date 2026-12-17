@@ -36,7 +36,15 @@ async function startPublish(businessId: string, contentItemId: string, from: Con
     return false;
   }
   const publication = await prisma.publication.create({ data: { contentItemId, connectionId: connection.id, platform: connection.platform, status: "QUEUED" } });
-  await dispatch("publish.content", { businessId, contentItemId, publicationId: publication.id }, { jobId: `publish:${publication.id}` });
+  try {
+    await dispatch("publish.content", { businessId, contentItemId, publicationId: publication.id }, { jobId: `publish:${publication.id}` });
+  } catch (err) {
+    // Could not queue the job: release the claim so the next scheduler tick (or the owner) can try again,
+    // instead of leaving the item stuck in PUBLISHING forever.
+    await prisma.publication.update({ where: { id: publication.id }, data: { status: "FAILED" } }).catch(() => undefined);
+    await prisma.contentItem.updateMany({ where: { id: contentItemId, status: "PUBLISHING" }, data: { status: from } });
+    throw err;
+  }
   return true;
 }
 
