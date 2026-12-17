@@ -6,7 +6,7 @@ import { AppError, assertTransition, canTransition, createLogger, resolveSpeaker
 import { prisma, type ContentItem, type ContentVersion, type MediaFile, type Prisma } from "@marketmind/db";
 import { editImage, generateAudioAsset, generateImages, generateJson, hasRealProvider, pollPresenter, pollVideo, submitPresenter, submitVideo, synthesizeVoice } from "../ai/runtime";
 import { assertBrandReady, loadBrandBrain, spokenDialect, type BrandBrain } from "../agents/brand";
-import { aspectFor, reviseContent, reviseReelScript, writePostCopy, writeReelScript, type PostCopy, type ReelScript } from "../agents/creative";
+import { aspectFor, reviseContent, reviseReelScript, writeCarouselPlan, writePostCopy, writeReelScript, type CarouselPlan, type PostCopy, type ReelScript } from "../agents/creative";
 import { withAgentRun } from "../agents/run";
 import { assertCanCreate, creditCost, getCreditBalances, getEntitlements, refundCredits } from "../entitlements";
 import { dispatch } from "../jobs/dispatch";
@@ -93,6 +93,43 @@ async function designProductPost(b: BrandBrain, item: ContentItem, media: MediaF
   return saveUpload({ businessId: b.business.id, fileName: `post-${item.id}.png`, declaredMime: "image/png", bytes: new Uint8Array(png), tags: ["ai", "visual", "designed"], source: "GENERATED" });
 }
 
+type MediaLink = { mediaId: string; role: string; position: number };
+
+/**
+ * A real carousel: the designer plans 3-7 slides (cover, one idea each), each rendered locally on the brand's own
+ * backdrop (the owner's real screenshot in its device, or a clean text slide), plus the logo + CTA end slide.
+ * No AI image is made, so a carousel costs only its text.
+ */
+async function designCarousel(b: BrandBrain, item: ContentItem, copy: Pick<PostCopy, "hook" | "headline" | "caption" | "cta" | "textOverlay">, seed: Awaited<ReturnType<typeof latestVersion>>, agentRunId?: string, extraInstruction?: string): Promise<{ links: MediaLink[]; plan: CarouselPlan }> {
+  const { images, catalog } = await reelPool(b.business.id, seed, agentRunId);
+  const plan = await writeCarouselPlan(b, item, copy, catalog, agentRunId, extraInstruction);
+  const colors = b.profile?.brandColors ?? [];
+  const rtl = b.locale !== "en";
+  const look = await brandLook(b.business.id).catch(() => null);
+  const used = new Set<string>();
+  const pngs: Uint8Array[] = [];
+  for (const s of plan.slides.slice(0, 8)) {
+    const m = images[Number(/^img(\d+)$/.exec(s.mediaRef.trim())?.[1]) - 1];
+    if (m && !used.has(m.id)) {
+      used.add(m.id);
+      const view = (isScreen(m) ? mediaView(m) : "mockup") as "mobile_screen" | "desktop_screen" | "mockup";
+      pngs.push(new Uint8Array(await renderProductPost({ image: await readMediaBytes(m), view, headline: s.headline, ...brandSurface(colors), rtl, look, height: 1350 })));
+    } else {
+      pngs.push(await renderBrandCard({ headline: s.headline, body: s.body, businessName: b.business.name, colors, aspectRatio: "4:5", rtl }));
+    }
+  }
+  const logoMedia = (await brandMedia(b.business.id)).logo;
+  const logo = logoMedia ? await toPng(await readMediaBytes(logoMedia), 340).catch(() => undefined) : undefined;
+  const site = b.business.website ? b.business.website.replace(/^https?:\/\//, "").replace(/\/$/, "") : undefined;
+  pngs.push(await renderBrandCard({ headline: plan.closingLine || copy.headline || b.business.name, cta: copy.cta, logo, sub: site, businessName: b.business.name, colors, aspectRatio: "4:5", rtl, background: "#ffffff" }));
+  const links: MediaLink[] = [];
+  for (const [i, png] of pngs.entries()) {
+    const f = await saveUpload({ businessId: b.business.id, fileName: `carousel-${item.id}-${i + 1}.png`, declaredMime: "image/png", bytes: png, tags: ["ai", "visual", "designed", "slide"], source: "GENERATED" });
+    links.push({ mediaId: f.id, role: i === 0 ? "main" : "slide", position: i });
+  }
+  return { links, plan };
+}
+
 /** Owner screenshots/mockups (not photos) are designed into a post; photos are posted as they are. */
 const isScreen = (m: MediaFile) => ["mobile_screen", "desktop_screen", "mockup"].includes(mediaView(m) ?? "");
 
@@ -125,6 +162,18 @@ export async function generatePost(businessId: string, contentItemId: string, ag
       const media = await brandMedia(businessId);
       const pick = (await prisma.contentItem.count({ where: { businessId } })) + (seed?.number ?? 0);
       const ownerImage = pickOwnerImage(media, item, pick);
+      let links: MediaLink[];
+      let script: Prisma.InputJsonValue | undefined;
+      if (item.type === "CAROUSEL") {
+        if (copy.needsRealMedia && !media.productImages.length && !media.businessImages.length) {
+          await askForRealMedia(b, item);
+          throw new AppError("VALIDATION", "This post needs the business's real photos or screenshots", { retryable: false, userMessageKey: "errors.NEEDS_OWNER_MEDIA" });
+        }
+        await progress("Designing your slides...");
+        const c = await designCarousel(b, item, copy, seed, agentRunId);
+        links = c.links;
+        script = { carousel: c.plan } as Prisma.InputJsonValue;
+      } else {
       let visual: MediaFile;
       if (copy.needsRealMedia) {
         // The post shows the business's own product/screens/place: only the owner's real media will do. Never fake it.
@@ -139,11 +188,13 @@ export async function generatePost(businessId: string, contentItemId: string, ag
         // Prefer the owner's real product photo for product/offer posts; AI visual otherwise.
         visual = ownerImage && (item.goal === "PROMOTE_PRODUCT" || item.goal === "OFFER" || item.goal === "TESTIMONIAL") ? ownerImage : await createVisual(b, item, copy, agentRunId);
       }
+      links = [{ mediaId: visual.id, role: "main", position: 0 }];
+      }
       const version = await prisma.contentVersion.create({
         data: {
           contentItemId, number: await nextVersionNumber(contentItemId), hook: copy.hook, headline: copy.headline, caption: copy.caption, cta: copy.cta,
           hashtags: copy.hashtags.map((h) => h.replace(/^#/, "")), textOverlay: copy.textOverlay, visualPrompt: copy.visualPrompt, createdBy: "AI",
-          changeSummary: copy.rationale, media: { create: [{ mediaId: visual.id, role: "main", position: 0 }] },
+          changeSummary: copy.rationale, script, media: { create: links },
         },
       });
       await prisma.contentItem.update({ where: { id: contentItemId }, data: { currentVersionId: version.id, ...(await scoreData(copy.scores)), title: item.title ?? copy.headline } });
@@ -908,8 +959,16 @@ export async function reviseItem(p: { businessId: string; contentItemId: string;
     const rev = await reviseContent(b, item, current, p.request, undefined, catalog, imageCount);
     const regenerate = p.regenerateVisual || rev.regenerateVisual;
     let mediaLinks = current.media.map((m) => ({ mediaId: m.mediaId, role: m.role, position: m.position }));
+    let script: Prisma.InputJsonValue | undefined = (current.script as Prisma.InputJsonValue | null) ?? undefined;
     const ownerPick = images[Number(/^img(\d+)$/.exec(rev.ownerMediaRef?.trim() ?? "")?.[1]) - 1];
-    if (ownerPick) {
+    if (item.type === "CAROUSEL") {
+      // Slides are re-planned from the revised text (local design, no AI image): what the owner sees matches what is published.
+      const prev = (current.script as { carousel?: CarouselPlan } | null)?.carousel;
+      const c = await designCarousel(b, item, rev, current, undefined,
+        `Owner's change request: ${p.request}${prev ? `\nCurrent slides (keep them as they are unless the request or the revised text changes them): ${JSON.stringify(prev)}` : ""}`);
+      mediaLinks = c.links;
+      script = { carousel: c.plan } as Prisma.InputJsonValue;
+    } else if (ownerPick) {
       // The owner's real screen/photo, designed on their own backdrop: never an AI drawing of their product.
       const visual = isScreen(ownerPick) ? await designProductPost(b, item, ownerPick, rev.headline || rev.textOverlay) : ownerPick;
       mediaLinks = [{ mediaId: visual.id, role: "main", position: 0 }];
@@ -921,7 +980,7 @@ export async function reviseItem(p: { businessId: string; contentItemId: string;
       data: {
         contentItemId: item.id, number: current.number + 1, hook: rev.hook, headline: rev.headline, caption: rev.caption, cta: rev.cta,
         hashtags: rev.hashtags.map((h) => h.replace(/^#/, "")), textOverlay: rev.textOverlay, visualPrompt: rev.visualPrompt,
-        script: current.script ?? undefined, changeRequest: p.request, changeSummary: rev.changeSummary, createdBy: "AI",
+        script, changeRequest: p.request, changeSummary: rev.changeSummary, createdBy: "AI",
         media: { create: mediaLinks },
       },
     });

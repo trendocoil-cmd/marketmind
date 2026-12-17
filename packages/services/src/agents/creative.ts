@@ -176,7 +176,7 @@ export async function writePostCopy(b: BrandBrain, item: ContentItem, seed: Cont
     { businessId: b.business.id, agent: "COPYWRITER", operation: "content.post", agentRunId, credit: { op: "text.caption" } },
     {
       system: agentSystemPrompt("Copywriter", b),
-      prompt: `Write an Instagram ${item.type === "CAROUSEL" ? "carousel post (caption + slide headlines in textOverlay separated by ' | ')" : item.type === "STORY" ? "story (very short text, interactive feel)" : "feed post"}.
+      prompt: `Write an Instagram ${item.type === "CAROUSEL" ? "carousel post (caption + the slide ideas, in order, in textOverlay separated by ' | ')" : item.type === "STORY" ? "story (very short text, interactive feel)" : "feed post"}.
 ${itemBrief(item, seed)}
 ${extraInstruction ? `Owner instruction: ${extraInstruction}` : ""}
 Score the result honestly 0-100 (hook strength, visual potential, CTA clarity, brand match, engagement potential).
@@ -185,6 +185,49 @@ Visual honesty: never have the image model draw this business's own app/software
       schemaName: "post_copy",
     },
     () => postCopyFixture(b, item, seed),
+  );
+  return data;
+}
+
+export const CarouselPlanSchema = z.object({
+  slides: z.array(z.object({
+    headline: z.string().describe("the slide's big on-image text, max 7 words"),
+    body: z.string().describe("one short supporting line under it, max 14 words; empty string for none"),
+    mediaRef: z.string().describe("imgN of the owner's real screenshot/photo this slide shows, or empty string for a text-only slide"),
+  })).min(3).max(8),
+  closingLine: z.string().describe("short line for the final logo slide (above the CTA button), max 6 words"),
+});
+export type CarouselPlan = z.infer<typeof CarouselPlanSchema>;
+
+/** Text-only fallback plan (no AI provider): the cover, the slide headlines from textOverlay, and the CTA. */
+export function carouselPlanFixture(copy: Pick<PostCopy, "hook" | "headline" | "textOverlay" | "cta">): CarouselPlan {
+  const heads = copy.textOverlay.split("|").map((t) => t.trim()).filter(Boolean);
+  const slides = [copy.headline || copy.hook, ...heads].filter((t, i, l) => t && l.indexOf(t) === i).slice(0, 7).map((headline) => ({ headline, body: "", mediaRef: "" }));
+  while (slides.length < 3) slides.push({ headline: slides.length === 1 ? copy.hook : copy.cta, body: "", mediaRef: "" });
+  return { slides, closingLine: copy.headline };
+}
+
+/** Designer: splits a carousel into its slides, choosing which of the owner's real images each slide shows. */
+export async function writeCarouselPlan(b: BrandBrain, item: ContentItem, copy: Pick<PostCopy, "hook" | "headline" | "caption" | "cta" | "textOverlay">, catalog: string, agentRunId?: string, extraInstruction?: string): Promise<CarouselPlan> {
+  const { data } = await generateJson(
+    { businessId: b.business.id, agent: "COPYWRITER", operation: "content.carousel", agentRunId },
+    {
+      system: agentSystemPrompt("Copywriter", b, "- You are a senior social designer planning the slides of an Instagram carousel."),
+      prompt: `Plan the slides of this Instagram carousel (4:5, swiped one by one).
+Post: ${JSON.stringify({ topic: item.topic ?? item.title, hook: copy.hook, headline: copy.headline, caption: copy.caption, cta: copy.cta, slideIdeas: copy.textOverlay })}
+Rules:
+- Slide 1 is the cover: the hook, big and short, makes people swipe.
+- Then one idea per slide in a logical order (e.g. step 1, step 2...). 3-7 slides in total.
+- Do NOT add a final call-to-action / logo slide: it is added automatically (write its line in closingLine).
+- Text is short and readable on a phone. Same language as the caption.
+- The owner's real files are below. When a slide is about their product / app screen / place, set mediaRef to the file whose description really shows it (each file at most once). Never claim a file shows something it doesn't. Other slides are text-only (mediaRef "").
+Owner's files:
+${catalog || "(none)"}
+${extraInstruction ? `\n${extraInstruction}` : ""}`,
+      schema: CarouselPlanSchema,
+      schemaName: "carousel_plan",
+    },
+    () => carouselPlanFixture(copy),
   );
   return data;
 }
