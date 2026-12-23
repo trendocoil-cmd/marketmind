@@ -509,3 +509,63 @@ export async function focusDevice(image: Uint8Array): Promise<Uint8Array> {
     return image;
   }
 }
+
+// ───────────── Real photo posts: one consistent grade + frame for the whole grid ─────────────
+
+export type PhotoGrade = "natural" | "warm" | "rich" | "bright" | "cool" | "moody";
+
+/** Subtle, professional grades (a colourist's "look", not an Instagram filter): the photo stays true to life. */
+const GRADES: Record<PhotoGrade, { brightness: number; saturation: number; contrast: number; tint?: [number, number, number]; tintAlpha?: number }> = {
+  natural: { brightness: 1.02, saturation: 1.04, contrast: 1.03 },
+  warm: { brightness: 1.03, saturation: 1.08, contrast: 1.04, tint: [255, 170, 90], tintAlpha: 0.05 },
+  rich: { brightness: 1.0, saturation: 1.08, contrast: 1.07, tint: [120, 40, 20], tintAlpha: 0.04 },
+  bright: { brightness: 1.07, saturation: 1.03, contrast: 1.0 },
+  cool: { brightness: 1.02, saturation: 0.96, contrast: 1.05, tint: [70, 110, 170], tintAlpha: 0.04 },
+  moody: { brightness: 0.95, saturation: 0.95, contrast: 1.12, tint: [20, 25, 35], tintAlpha: 0.07 },
+};
+
+/**
+ * The owner's real photo as a feed tile: cropped to the post shape on its most interesting area, the business's one
+ * grade applied, then its frame — clean, a small logo mark, or a short headline bar in the brand colour.
+ */
+export async function renderPhotoPost(opts: { image: Uint8Array; height: number; grade: PhotoGrade; frame: "clean" | "logo_corner" | "caption_bar"; headline?: string; accent: string; rtl: boolean; logo?: Uint8Array | null }): Promise<Buffer> {
+  const Wp = 1080;
+  const Hp = opts.height;
+  const g = GRADES[opts.grade] ?? GRADES.natural;
+  const contrast = g.contrast;
+  const base = sharp(Buffer.from(opts.image), { limitInputPixels: 80_000_000 }).rotate()
+    .resize(Wp, Hp, { fit: "cover", position: sharp.strategy.attention })
+    .modulate({ brightness: g.brightness, saturation: g.saturation })
+    .linear(contrast, -(128 * contrast) + 128);
+  let buf = await base.png().toBuffer();
+  const layers: import("sharp").OverlayOptions[] = [];
+  if (g.tint && g.tintAlpha) {
+    const [r, gg, bb] = g.tint;
+    layers.push({ input: { create: { width: Wp, height: Hp, channels: 4, background: { r, g: gg, b: bb, alpha: g.tintAlpha } } }, blend: "soft-light" });
+  }
+  const headline = clean(opts.headline);
+  if (opts.frame === "caption_bar" && headline) {
+    const lines = wrap(headline, 24, 2);
+    const size = 54;
+    const lh = Math.round(size * 1.25);
+    const barH = lines.length * lh + 70;
+    const dir = opts.rtl ? "rtl" : "ltr";
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${Wp}" height="${Hp}">
+      <defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.35"/></linearGradient></defs>
+      <rect x="0" y="${Hp - barH - 160}" width="${Wp}" height="160" fill="url(#fade)"/>
+      <rect x="0" y="${Hp - barH}" width="${Wp}" height="${barH}" fill="${opts.accent}"/>
+      ${lines.map((l, i) => `<text x="${Wp / 2}" y="${Hp - barH + 35 + lh * i + size * 0.95}" font-family="${FONT}" font-size="${size}" font-weight="800" fill="#ffffff" text-anchor="middle" direction="${dir}">${escapeXml(l)}</text>`).join("")}
+    </svg>`;
+    layers.push({ input: Buffer.from(svg) });
+  }
+  if (opts.logo && opts.frame !== "clean") {
+    // A small round mark in the top corner (the start side), on a soft white disc so any logo reads on any photo.
+    const d = 132;
+    const logo = await sharp(Buffer.from(opts.logo)).resize(d - 22, d - 22, { fit: "contain", background: { r: 255, g: 255, b: 255, alpha: 0 } }).png().toBuffer();
+    const disc = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${d}" height="${d}"><circle cx="${d / 2}" cy="${d / 2}" r="${d / 2}" fill="#ffffff" fill-opacity="0.92"/></svg>`);
+    const mark = await sharp(disc).composite([{ input: logo, gravity: "center" }]).png().toBuffer();
+    layers.push({ input: mark, top: 44, left: opts.rtl ? Wp - d - 44 : 44 });
+  }
+  if (layers.length) buf = await sharp(buf).composite(layers).png().toBuffer();
+  return buf;
+}

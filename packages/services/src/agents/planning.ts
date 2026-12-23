@@ -8,6 +8,7 @@ import { agentSystemPrompt, assertBrandReady, brandReadiness, LANGUAGE_NAME, loa
 import { notify } from "../notifications";
 import { prewarmTranslations } from "../localize";
 import { refreshInstagramAudit } from "./instagram-audit";
+import { ensureCreativePlaybook } from "./creative-director";
 import { withAgentRun } from "./run";
 
 /**
@@ -366,6 +367,8 @@ Report: who they are, what they do well and badly, what they post on Instagram (
 /** Agent 4 — Marketing Strategist: monthly strategy, sized to the plan's limits. */
 export async function runMonthlyStrategy(businessId: string, month: string, agentRunId?: string) {
   return withAgentRun(agentRunId, async (progress) => {
+    // The month is planned on the business's creative playbook (pillars, series, grid look); refreshed every ~2 months.
+    await ensureCreativePlaybook(businessId);
     const brain = await loadBrandBrain(businessId);
     assertBrandReady(brain);
     const ent = await getEntitlements(businessId);
@@ -485,6 +488,7 @@ export async function runCalendarGeneration(businessId: string, strategyId: stri
         prompt: `Create the content calendar for ${strategy.month} from this strategy:
 ${JSON.stringify({ title: strategy.title, goals: strategy.goals, pillars: strategy.contentPillars, mix: strategy.contentMix, campaigns: strategy.campaignIdeas, postingPlan: strategy.postingPlan })}
 Exactly ${counts.POST} feed posts (POST or CAROUSEL), ${counts.REEL} REEL and ${counts.STORY} STORY items. Days 1-${daysInMonth(strategy.month)}.
+Follow the CREATIVE DIRECTION: build every item on one of its pillars / signature series, and order feed items so the profile grid follows its row rhythm. In mediaSuggestion name the exact real shot to use (from the shot list), or "designed card" when no photo is needed.
 Spread items through the month on the best days/times. Avoid repeating these recent topics: ${brain.recentTopics.slice(0, 12).join(" | ") || "none"}.
 Holidays and occasions this business marks (date, key, flags):
 ${occasionLines(occasions) || "none"}
@@ -568,6 +572,8 @@ export async function runFirstPlan(businessId: string, agentRunId?: string): Pro
   return withAgentRun(agentRunId, async (progress) => {
     await progress("Researching your business...");
     const insights = await runBusinessResearch(businessId).catch(() => null);
+    await progress("Planning your creative direction...");
+    await ensureCreativePlaybook(businessId);
     const brain = await loadBrandBrain(businessId);
     assertBrandReady(brain);
     await progress("Building your strategy...");

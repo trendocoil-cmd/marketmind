@@ -1,5 +1,6 @@
 import { AppError } from "@marketmind/core";
 import { prisma, type Business, type BusinessProfile, type Locale } from "@marketmind/db";
+import { playbookContext } from "./playbooks";
 
 /**
  * Brand Brain: everything the AI knows about a business, compiled into one context block that is
@@ -125,6 +126,7 @@ export function brandContext(b: BrandBrain): string {
     line("Gaps competitors leave open", (p?.competitorReport as { gaps?: string[] } | null)?.gaps),
     b.insights.length ? `- Learned from past performance:\n${b.insights.map((i) => `  • [${i.scope}] ${i.title}${i.detail ? ` — ${i.detail}` : ""}`).join("\n")}\n` : "",
     line("Content language", LANGUAGE_NAME[b.locale]),
+    playbookContext(biz, p?.creativePlaybook),
   ].join("");
 }
 

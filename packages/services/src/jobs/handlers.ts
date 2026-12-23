@@ -2,6 +2,7 @@ import type { AppError, JobName, JobPayloads, Logger } from "@marketmind/core";
 import { prisma } from "@marketmind/db";
 import { assistantReply } from "../agents/assistant";
 import { runBrandAutofill } from "../agents/autofill";
+import { ensureCreativePlaybook } from "../agents/creative-director";
 import { runInstagramAudit } from "../agents/instagram-audit";
 import { runBusinessResearch, runCalendarGeneration, runCompetitorResearch, planUpcomingGreetings, runFirstPlan, runMonthlyStrategy } from "../agents/planning";
 import { createAgentRun } from "../agents/run";
@@ -70,6 +71,8 @@ export const handlers: { [N in JobName]: Handler<N> } = {
   "competitor.research": h(async (d) => runCompetitorResearch(d.businessId, d.agentRunId)),
   "brand.autofill": h(async (d) => {
     await runBrandAutofill(d.businessId, d.agentRunId, { replace: d.replace });
+    // A fresh Brand Brain → the Creative Director re-reads it (specialties, pillars, grid look).
+    await ensureCreativePlaybook(d.businessId, { force: true });
   }),
   "onboarding.firstPlan": h(async (d) => {
     const plan = await runFirstPlan(d.businessId, d.agentRunId);

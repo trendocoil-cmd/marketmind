@@ -6,13 +6,14 @@ import { AppError, assertTransition, canTransition, createLogger, resolveSpeaker
 import { prisma, type ContentItem, type ContentVersion, type MediaFile, type Prisma } from "@marketmind/db";
 import { editImage, generateAudioAsset, generateImages, generateJson, hasRealProvider, pollPresenter, pollVideo, submitPresenter, submitVideo, synthesizeVoice } from "../ai/runtime";
 import { assertBrandReady, loadBrandBrain, spokenDialect, type BrandBrain } from "../agents/brand";
+import { gridLook } from "../agents/playbooks";
 import { aspectFor, reviseContent, reviseReelScript, writeCarouselPlan, writePostCopy, writeReelScript, type CarouselPlan, type PostCopy, type ReelScript } from "../agents/creative";
 import { withAgentRun } from "../agents/run";
 import { assertCanCreate, creditCost, getCreditBalances, getEntitlements, refundCredits } from "../entitlements";
 import { dispatch } from "../jobs/dispatch";
 import { brandSurface, mediaUrl, readMediaBytes, renderBrandCard, saveGenerated, saveUpload } from "../media";
 import { openMotionStudio, type MotionStudio } from "./motion";
-import { composeReel, cutAudio, focusDevice, renderProductPost, speedAudio, speedVideo, extractCover, mediaDuration, renderScreenScene, silences, synthWhoosh, toPng, type ComposeScene } from "./compose";
+import { composeReel, cutAudio, focusDevice, renderPhotoPost, renderProductPost, speedAudio, speedVideo, extractCover, mediaDuration, renderScreenScene, silences, synthWhoosh, toPng, type ComposeScene } from "./compose";
 import { notify } from "../notifications";
 import { brandLook, brandTemplates, describeMedia, isTemplate, mediaView } from "./media-insight";
 import { hasDigits, westernDigits } from "./digits";
@@ -93,6 +94,30 @@ async function designProductPost(b: BrandBrain, item: ContentItem, media: MediaF
     background: await templateBytes((await brandTemplates(b.business.id, aspect === "9:16" ? "9:16" : aspect === "4:5" ? "4:5" : "1:1")).plain),
   });
   return saveUpload({ businessId: b.business.id, fileName: `post-${item.id}.png`, declaredMime: "image/png", bytes: new Uint8Array(png), tags: ["ai", "visual", "designed"], source: "GENERATED" });
+}
+
+/**
+ * The owner's real photo as a feed tile in the business's one look (its Creative Playbook: grade + frame), so the
+ * profile grid reads as one designed brand. The original upload is never changed; a styled copy is saved.
+ */
+async function stylePhotoPost(b: BrandBrain, item: ContentItem, media: MediaFile, headline: string): Promise<MediaFile> {
+  try {
+    const look = gridLook(b.business, b.profile?.creativePlaybook);
+    const aspect = aspectFor(item.type);
+    const height = aspect === "4:5" ? 1350 : aspect === "9:16" ? 1920 : 1080;
+    const logoId = b.business.logoMediaId;
+    const logoFile = look.frame !== "clean" && logoId ? await prisma.mediaFile.findFirst({ where: { id: logoId, businessId: b.business.id, deletedAt: null } }) : null;
+    const png = await renderPhotoPost({
+      image: await readMediaBytes(media), height, grade: look.treatment, frame: look.frame,
+      headline: (headline || "").split(/\s+/).slice(0, look.maxOverlayWords + 2).join(" "),
+      accent: brandSurface(b.profile?.brandColors ?? []).accent, rtl: b.locale !== "en",
+      logo: logoFile ? await readMediaBytes(logoFile).catch(() => null) : null,
+    });
+    return await saveUpload({ businessId: b.business.id, fileName: `photo-${item.id}.png`, declaredMime: "image/png", bytes: new Uint8Array(png), tags: ["ai", "visual", "designed", "photo-styled", `from:${media.id}`], source: "GENERATED" });
+  } catch (err) {
+    log.warn("photo.style_failed", { itemId: item.id, reason: (err as Error).message.slice(0, 160) });
+    return media;
+  }
 }
 
 type MediaLink = { mediaId: string; role: string; position: number };
@@ -195,10 +220,12 @@ export async function generatePost(businessId: string, contentItemId: string, ag
           throw new AppError("VALIDATION", "This post needs the business's real photos or screenshots", { retryable: false, userMessageKey: "errors.NEEDS_OWNER_MEDIA" });
         }
         visual = ownerImage ?? real[pick % real.length]!;
-        if (isScreen(visual)) visual = await designProductPost(b, item, visual, copy.headline || copy.textOverlay);
+        visual = isScreen(visual) ? await designProductPost(b, item, visual, copy.headline || copy.textOverlay) : await stylePhotoPost(b, item, visual, copy.headline || copy.textOverlay);
+      } else if (ownerImage && (item.goal === "PROMOTE_PRODUCT" || item.goal === "OFFER" || item.goal === "TESTIMONIAL")) {
+        // Prefer the owner's real product photo for product/offer posts, in the grid's look; AI visual otherwise.
+        visual = isScreen(ownerImage) ? await designProductPost(b, item, ownerImage, copy.headline || copy.textOverlay) : await stylePhotoPost(b, item, ownerImage, copy.headline || copy.textOverlay);
       } else {
-        // Prefer the owner's real product photo for product/offer posts; AI visual otherwise.
-        visual = ownerImage && (item.goal === "PROMOTE_PRODUCT" || item.goal === "OFFER" || item.goal === "TESTIMONIAL") ? ownerImage : await createVisual(b, item, copy, agentRunId);
+        visual = await createVisual(b, item, copy, agentRunId);
       }
       links = [{ mediaId: visual.id, role: "main", position: 0 }];
       }

@@ -483,6 +483,9 @@ model BusinessProfile {
   instagramAuditAt    DateTime?
   competitorReport    Json?
   competitorsAt       DateTime?
+  // Creative Director: the business's content pillars, specialties, signature series and grid look.
+  creativePlaybook    Json?
+  creativePlaybookAt  DateTime?
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
 
