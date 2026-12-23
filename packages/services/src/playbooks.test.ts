@@ -21,9 +21,7 @@ test("creative direction: grid look falls back to the vertical and the context n
   assert.match(playbookContext(biz, { broken: true }), /butcher|meat/i);
 });
 
-test("Gemini TTS: the voice direction is fenced off as director's notes, the lines come last as the transcript", async () => {
+test("Gemini TTS: only the lines are sent (a direction in the prompt gets read aloud)", async () => {
   const { geminiTtsPrompt } = await import("./ai/adapters");
-  assert.equal(geminiTtsPrompt("مرحبا"), "مرحبا");
-  const p = geminiTtsPrompt("سطر أول\nسطر تاني", "Speak '48 Arabic.");
-  assert.match(p, /DIRECTOR'S NOTES[\s\S]*Speak '48 Arabic\.[\s\S]*#### TRANSCRIPT\nسطر أول\nسطر تاني$/);
+  assert.equal(geminiTtsPrompt("سطر أول\nسطر تاني", "Speak '48 Arabic."), "سطر أول\nسطر تاني");
 });

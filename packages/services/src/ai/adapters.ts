@@ -271,18 +271,13 @@ async function geminiAudio(apiKey: string | undefined, model: string, body: Reco
  * No character timing: the Reel pipeline cuts its takes at detected pauses instead.
  */
 /**
- * Gemini TTS reads its whole prompt unless the direction is clearly fenced off as notes. A free-text direction put in
- * front of the lines was spoken aloud (translated into the content language) and crowded out the real script; the
- * director's-notes / transcript layout keeps the direction as direction and only the transcript is said.
+ * Gemini TTS speaks its whole prompt: a voice direction sent with the lines (free text, a "Say this ...:" prefix or
+ * fenced director's notes alike) was read aloud — translated into the content language — in most takes, and sometimes
+ * crowded out script lines. This model takes no separate instruction field, so only the lines are sent; they are
+ * already written in the business's spoken dialect, which the voice follows.
  */
-export function geminiTtsPrompt(text: string, style?: string): string {
-  if (!style?.trim()) return text;
-  return `### DIRECTOR'S NOTES (how to perform; never say these words)
-${style.trim()}
-Perform ONLY the transcript below, every line of it, in order, from its first word to its last. Do not say anything else.
-
-#### TRANSCRIPT
-${text}`;
+export function geminiTtsPrompt(text: string, _style?: string): string {
+  return text;
 }
 
 export function geminiVoice(cfg: ProviderRuntimeConfig): VoiceProvider {
