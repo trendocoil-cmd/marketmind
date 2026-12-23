@@ -270,6 +270,21 @@ async function geminiAudio(apiKey: string | undefined, model: string, body: Reco
  * Gemini TTS (voices "gemini:<Name>", directed by a natural-language style: accent, dialect, mood) and Lyria music.
  * No character timing: the Reel pipeline cuts its takes at detected pauses instead.
  */
+/**
+ * Gemini TTS reads its whole prompt unless the direction is clearly fenced off as notes. A free-text direction put in
+ * front of the lines was spoken aloud (translated into the content language) and crowded out the real script; the
+ * director's-notes / transcript layout keeps the direction as direction and only the transcript is said.
+ */
+export function geminiTtsPrompt(text: string, style?: string): string {
+  if (!style?.trim()) return text;
+  return `### DIRECTOR'S NOTES (how to perform; never say these words)
+${style.trim()}
+Perform ONLY the transcript below, every line of it, in order, from its first word to its last. Do not say anything else.
+
+#### TRANSCRIPT
+${text}`;
+}
+
 export function geminiVoice(cfg: ProviderRuntimeConfig): VoiceProvider {
   const apiKey = cfg.apiKey || process.env.GEMINI_API_KEY;
   const ttsModel = cfg.model || "gemini-3.8-flash-tts";
@@ -279,9 +294,8 @@ export function geminiVoice(cfg: ProviderRuntimeConfig): VoiceProvider {
     displayName: "Google Gemini TTS / Lyria",
     async synthesize(req) {
       const name = req.voiceId?.startsWith("gemini:") ? req.voiceId.slice(7) : req.gender === "male" ? "Achird" : "Kore";
-      const direction = req.style ? `${req.style}\n\n` : "";
       const audio = await geminiAudio(apiKey, ttsModel, {
-        contents: [{ parts: [{ text: `${direction}${req.text}` }] }],
+        contents: [{ parts: [{ text: geminiTtsPrompt(req.text, req.style) }] }],
         generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: name } } } },
       }, 180_000);
       return { audio, usage: { units: req.text.length, model: ttsModel } };
