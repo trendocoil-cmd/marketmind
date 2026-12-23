@@ -19,7 +19,7 @@ export function RunWatcher({ runId }: { runId: string }) {
   return null;
 }
 
-export function RerunResearch({ label, runningLabel, kind }: { label: string; runningLabel: string; kind?: "competitors" | "instagram" }) {
+export function RerunResearch({ label, runningLabel, kind }: { label: string; runningLabel: string; kind?: "competitors" | "instagram" | "creative" }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [run, setRun] = useState<string | null>(null);

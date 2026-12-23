@@ -99,6 +99,11 @@ export const researchView = (p: ResearchRow) => ({ aiSummary: p.aiSummary, aiIns
 export const reportView = (r: ReportRow) => ({ summary: r.summary, recommendations: r.recommendations, nextMonthPlan: r.nextMonthPlan });
 export const competitorsView = (p: { competitorReport: unknown }) => ({ competitorReport: p.competitorReport });
 export const auditView = (p: { instagramAudit: unknown }) => ({ instagramAudit: p.instagramAudit });
+/** The parts of the Creative Playbook the owner reads (enum keys like the grid rhythm stay as they are). */
+export const playbookView = (p: { creativePlaybook: unknown }) => {
+  const pb = (p.creativePlaybook ?? {}) as { positioning?: string; specialties?: string[]; pillars?: { name: string; share: number }[]; series?: { name: string; cadence: string; idea: string }[]; look?: { direction?: string }; shotList?: string[] };
+  return { creativePlaybook: { positioning: pb.positioning ?? "", specialties: pb.specialties ?? [], pillars: (pb.pillars ?? []).map((x) => ({ name: x.name, share: x.share })), series: (pb.series ?? []).map((s) => ({ name: s.name, cadence: s.cadence, idea: s.idea })), direction: pb.look?.direction ?? "", shotList: pb.shotList ?? [] } };
+};
 
 /** Interface languages of the people on this business's team. */
 async function readerLocales(businessId: string): Promise<Locale[]> {

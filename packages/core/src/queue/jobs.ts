@@ -37,6 +37,7 @@ export interface JobPayloads {
   "brand.autofill": { businessId: string; agentRunId: string; replace?: boolean };
   "instagram.audit": { businessId: string; agentRunId: string };
   "competitor.research": { businessId: string; agentRunId: string };
+  "creative.playbook": { businessId: string; agentRunId: string };
   "content.generatePost": { businessId: string; contentItemId: string; agentRunId?: string };
   "content.revise": { businessId: string; contentItemId: string; approvalId?: string; request: string; userId?: string; regenerateVisual?: boolean };
   "content.generateMonth": { businessId: string; strategyId: string };
@@ -80,6 +81,7 @@ export const JOB_QUEUE: Record<JobName, QueueName> = {
   "brand.autofill": QUEUES.ai,
   "instagram.audit": QUEUES.ai,
   "competitor.research": QUEUES.ai,
+  "creative.playbook": QUEUES.ai,
   "content.generatePost": QUEUES.ai,
   "content.revise": QUEUES.ai,
   "content.generateMonth": QUEUES.ai,

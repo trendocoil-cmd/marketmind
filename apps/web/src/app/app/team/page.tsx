@@ -2,7 +2,7 @@ import { AGENTS } from "@marketmind/core";
 import { prisma } from "@marketmind/db";
 import { currentMonth } from "@marketmind/services/agents/planning";
 import { getEntitlements } from "@marketmind/services/entitlements";
-import { auditView, competitorsView, localize, researchView, strategyView } from "@marketmind/services/localize";
+import { auditView, competitorsView, localize, playbookView, researchView, strategyView } from "@marketmind/services/localize";
 import { Lock } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -36,7 +36,7 @@ export default async function TeamPage({ searchParams }: PageProps<"/app/team">)
     prisma.agentRun.groupBy({ by: ["agent"], where: { businessId: b.id }, _count: true }),
     getEntitlements(b.id),
     prisma.marketingStrategy.findFirst({ where: { businessId: b.id, isActive: true }, orderBy: [{ month: "desc" }, { createdAt: "desc" }] }),
-    prisma.businessProfile.findUnique({ where: { businessId: b.id }, select: { aiSummary: true, aiInsights: true, lastResearchedAt: true, instagramAudit: true, instagramAuditAt: true, competitorReport: true, competitorsAt: true } }),
+    prisma.businessProfile.findUnique({ where: { businessId: b.id }, select: { aiSummary: true, aiInsights: true, lastResearchedAt: true, instagramAudit: true, instagramAuditAt: true, competitorReport: true, competitorsAt: true, creativePlaybook: true, creativePlaybookAt: true } }),
     typeof sp.run === "string" ? prisma.agentRun.findFirst({ where: { id: sp.run, businessId: b.id, status: { in: ["QUEUED", "RUNNING"] } }, select: { id: true } }) : null,
     // The designer and the social manager work inside other agents' runs (images are made in the post's run,
     // publishing is a job, not a run), so their activity comes from image usage and publications.
@@ -56,13 +56,15 @@ export default async function TeamPage({ searchParams }: PageProps<"/app/team">)
     counts.push({ agent: "SOCIAL_MEDIA_MANAGER", _count: pubCount } as (typeof counts)[number]);
   }
   // The agents write in the content language; the owner reads the plan and research in the interface language.
-  const [strategyText, research, auditText, compText, igConn] = await Promise.all([
+  const [strategyText, research, auditText, compText, igConn, pbText] = await Promise.all([
     rawStrategy ? localize(b.id, strategyView(rawStrategy), locale) : null,
     rawProfile ? localize(b.id, researchView(rawProfile), locale) : null,
     rawProfile?.instagramAudit ? localize(b.id, auditView(rawProfile), locale) : null,
     rawProfile?.competitorReport ? localize(b.id, competitorsView(rawProfile), locale) : null,
     prisma.socialConnection.findFirst({ where: { businessId: b.id, platform: "INSTAGRAM", status: "CONNECTED" }, select: { id: true } }),
+    rawProfile?.creativePlaybook ? localize(b.id, playbookView(rawProfile), locale) : null,
   ]);
+  const pb = pbText?.creativePlaybook ?? null;
   type Audit = { summary?: string; whatWorks?: string[]; whatDoesnt?: string[]; recommendations?: string[]; posts?: number };
   type Comp = { competitors?: { name: string; instagramHandle?: string; website?: string; strengths?: string; weaknesses?: string }[]; howToWin?: string[]; gaps?: string[] };
   const igAudit = (auditText?.instagramAudit ?? null) as Audit | null;
@@ -184,6 +186,63 @@ export default async function TeamPage({ searchParams }: PageProps<"/app/team">)
         </Card>
       </div>
 
+
+      <Card>
+        <CardHeader className="flex-row items-center justify-between">
+          <CardTitle>{t.team.cdTitle}</CardTitle>
+          {canEditBrand && <RerunResearch kind="creative" label={pb ? t.team.rerun : t.team.cdRun} runningLabel={t.team.researchRunning} />}
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4 pt-3 text-sm">
+          {pb ? (
+            <>
+              {pb.positioning && <p className="leading-relaxed">{pb.positioning}</p>}
+              <div className="grid gap-5 md:grid-cols-2">
+                {pb.specialties.length > 0 && (
+                  <div>
+                    <p className="mb-1.5 font-medium">{t.team.cdSpecialties}</p>
+                    <ul className="flex flex-col gap-1.5">{pb.specialties.slice(0, 8).map((x) => <li key={x} className="flex gap-2"><span className="text-brand">•</span>{x}</li>)}</ul>
+                  </div>
+                )}
+                {pb.pillars.length > 0 && (
+                  <div>
+                    <p className="mb-1.5 font-medium">{t.team.cdPillars}</p>
+                    <ul className="flex flex-col gap-2">
+                      {pb.pillars.map((x) => (
+                        <li key={x.name} className="flex flex-col gap-1">
+                          <div className="flex justify-between gap-3"><span>{x.name}</span><span className="shrink-0 text-muted tabular-nums">{x.share}%</span></div>
+                          <div className="h-1.5 rounded-full bg-surface-muted"><div className="h-1.5 rounded-full bg-brand" style={{ width: `${Math.min(100, Math.max(0, x.share))}%` }} /></div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {pb.series.length > 0 && (
+                  <div className="border-t border-border pt-3 md:border-t-0 md:pt-0">
+                    <p className="mb-1.5 font-medium">{t.team.cdSeries}</p>
+                    <ul className="flex flex-col gap-2">{pb.series.map((x) => <li key={x.name}><span className="font-medium">{x.name}</span> <span className="text-muted">· {x.cadence}</span><p className="text-muted">{x.idea}</p></li>)}</ul>
+                  </div>
+                )}
+                {pb.direction && (
+                  <div className="border-t border-border pt-3 md:border-t-0 md:pt-0">
+                    <p className="mb-1.5 font-medium">{t.team.cdLook}</p>
+                    <p className="leading-relaxed text-muted">{pb.direction}</p>
+                  </div>
+                )}
+              </div>
+              {pb.shotList.length > 0 && (
+                <div className="border-t border-border pt-3">
+                  <p className="mb-1.5 font-medium">{t.team.cdShots}</p>
+                  <ol className="flex list-decimal flex-col gap-1.5 ps-5">{pb.shotList.slice(0, 10).map((x) => <li key={x}>{x}</li>)}</ol>
+                  <Link href="/app/media" className="mt-2 inline-block text-sm font-medium text-brand hover:underline">{t.team.cdUpload}</Link>
+                </div>
+              )}
+              {rawProfile?.creativePlaybookAt && <p className="text-xs text-muted">{relativeTime(rawProfile.creativePlaybookAt, locale)}</p>}
+            </>
+          ) : (
+            <p className="text-muted">{t.team.cdEmpty}</p>
+          )}
+        </CardContent>
+      </Card>
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader className="flex-row items-center justify-between">
