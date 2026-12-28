@@ -11,7 +11,8 @@
   "dependencies": {
     "@marketmind/core": "*",
     "@marketmind/db": "*",
-    "@marketmind/services": "*"
+    "@marketmind/services": "*",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@types/node": "^20.19.43",

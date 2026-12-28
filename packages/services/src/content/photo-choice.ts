@@ -11,9 +11,13 @@ type Photo = Pick<MediaFile, "id" | "tags">;
 
 export const isReference = (m: Pick<MediaFile, "tags">) => m.tags.includes("use:reference");
 
+/** An ad or post the business already published (marked in memory by the pool): a source for a new design, never shown again. */
+export const PAST_POST = "past-post";
+export const isPastPost = (m: Pick<MediaFile, "tags">) => m.tags.includes(PAST_POST);
+
 /** Photos fit to be shown as they are; when there are only reference photos, those. */
 export function postable<T extends Photo>(images: T[]): T[] {
-  const good = images.filter((m) => !isReference(m));
+  const good = images.filter((m) => !isReference(m) && !isPastPost(m));
   return good.length ? good : images;
 }
 
@@ -33,8 +37,8 @@ export function choosePhotos<T extends Photo>(images: T[], refs: string[], used:
   const leastUsed = (list: T[]) => list.reduce<T | null>((best, m) => (best && times(best) <= times(m) ? best : m), null);
   const pool = postable(images);
   // Showing what the post is about comes first; among the photos that do, the one least seen elsewhere.
-  const hero = leastUsed(wanted.filter((m) => pool.includes(m))) ?? leastUsed(pool)!;
-  const real = pool.filter((m) => !isReference(m));
-  const spare = !isReference(hero) && times(hero) === 0 ? hero : leastUsed(real);
+  const hero = leastUsed(wanted.filter((m) => pool.includes(m))) ?? leastUsed(wanted.filter(isPastPost)) ?? leastUsed(pool)!;
+  const real = pool.filter((m) => !isReference(m) && !isPastPost(m));
+  const spare = real.includes(hero) && times(hero) === 0 ? hero : leastUsed(real);
   return { hero, support: wanted.filter((m) => m.id !== hero.id).slice(0, 2), spare };
 }

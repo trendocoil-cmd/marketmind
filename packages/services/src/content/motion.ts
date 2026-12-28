@@ -4,6 +4,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { once } from "node:events";
+import { totalmem } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
@@ -254,6 +255,15 @@ export function endCardHtml(o: { businessName: string; cta?: string; site?: stri
   return page(body, css, o.rtl, bd.bg);
 }
 
+/** Filming a screenshot scene takes about 1.1 GB (browser + encoder): a smaller host animates it with ffmpeg instead. */
+const SCREEN_FILMING_BYTES = 1.8 * 1024 ** 3;
+
+export function canFilmScreens(): boolean {
+  // process.constrainedMemory() is the container's own limit (0 or a huge number when there is none).
+  const limit = process.constrainedMemory();
+  return Math.min(limit > 0 ? limit : Infinity, totalmem()) >= SCREEN_FILMING_BYTES;
+}
+
 export interface MotionStudio {
   screenScene(o: { image: Uint8Array; view: "mobile_screen" | "desktop_screen" | "mockup"; headline: string; accent: string; ink: string; rtl: boolean; look?: MotionLook | null; durationSec: number; outPath: string }): Promise<void>;
   endCard(o: { businessName: string; cta?: string; site?: string; logo?: Uint8Array; accent: string; ink: string; rtl: boolean; look?: MotionLook | null; durationSec: number; outPath: string }): Promise<void>;
@@ -268,7 +278,7 @@ export async function openMotionStudio(): Promise<MotionStudio | null> {
   let browser: Browser;
   try {
     const { chromium } = await import("playwright-core");
-    browser = await chromium.launch({ executablePath: exe, headless: true, args: ["--disable-gpu", "--hide-scrollbars", "--mute-audio", "--font-render-hinting=none"] });
+    browser = await chromium.launch({ executablePath: exe, headless: true, args: ["--disable-gpu", "--hide-scrollbars", "--mute-audio", "--font-render-hinting=none", "--renderer-process-limit=1", "--disable-extensions", "--disable-background-networking", "--js-flags=--max-old-space-size=128"] });
   } catch (err) {
     log.warn("motion.launch_failed", { error: (err as Error).message });
     return null;

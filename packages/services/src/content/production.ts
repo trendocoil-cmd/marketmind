@@ -13,10 +13,10 @@ import { withAgentRun } from "../agents/run";
 import { assertCanCreate, creditCost, getCreditBalances, getEntitlements, refundCredits } from "../entitlements";
 import { dispatch } from "../jobs/dispatch";
 import { brandSurface, mediaUrl, readMediaBytes, renderBrandCard, saveGenerated, saveUpload } from "../media";
-import { openMotionStudio, type MotionStudio } from "./motion";
+import { canFilmScreens, openMotionStudio, type MotionStudio } from "./motion";
 import { composeReel, cutAudio, focusDevice, renderPhotoPost, renderProductPost, speedAudio, speedVideo, extractCover, mediaDuration, renderScreenScene, silences, synthWhoosh, toPng, type ComposeScene } from "./compose";
 import { notify } from "../notifications";
-import { choosePhotos, isReference, postable, type PhotoChoice } from "./photo-choice";
+import { choosePhotos, isPastPost, isReference, PAST_POST, postable, type PhotoChoice } from "./photo-choice";
 import { brandLook, brandTemplates, describeMedia, isTemplate, mediaView } from "./media-insight";
 import { hasDigits, westernDigits } from "./digits";
 import { submitForApproval } from "./workflow";
@@ -47,7 +47,7 @@ async function nextVersionNumber(contentItemId: string) {
 /** Owner-uploaded media the agents can reuse (product photos first). */
 async function brandMedia(businessId: string) {
   const assets = await prisma.brandAsset.findMany({
-    where: { businessId, type: { in: ["PRODUCT_IMAGE", "BUSINESS_IMAGE", "VIDEO", "LOGO"] }, media: { deletedAt: null } },
+    where: { businessId, type: { in: ["PRODUCT_IMAGE", "BUSINESS_IMAGE", "VIDEO", "LOGO", "PREVIOUS_POST"] }, media: { deletedAt: null } },
     include: { media: true },
     orderBy: { createdAt: "desc" },
   });
@@ -61,6 +61,8 @@ async function brandMedia(businessId: string) {
   return {
     productImages: assets.filter((a) => a.type === "PRODUCT_IMAGE" && !isTemplate(a.media)).map((a) => a.media),
     businessImages: [...assets.filter((a) => a.type === "BUSINESS_IMAGE" && !isTemplate(a.media)).map((a) => a.media), ...library.filter((m) => !isTemplate(m))],
+    // Their own old ads and posts: not photos, so never a scene or a slide (they used to slip in through the library).
+    pastPosts: assets.filter((a) => a.type === "PREVIOUS_POST" && a.media.kind === "IMAGE" && !isTemplate(a.media)).map((a) => a.media),
     videos: assets.filter((a) => a.type === "VIDEO" || a.media.kind === "VIDEO").map((a) => a.media),
     logo: assets.find((a) => a.type === "LOGO")?.media ?? null,
   };
@@ -225,7 +227,7 @@ async function designFromPhotos(b: BrandBrain, item: ContentItem, choice: PhotoC
   const { hero, support, spare } = choice;
   const headline = copy.headline || copy.textOverlay;
   claims.set(item.id, { businessId: b.business.id, mediaId: hero.id, at: Date.now() });
-  if (isScreen(hero)) return designProductPost(b, item, hero, headline);
+  if (isScreen(hero) && !isPastPost(hero)) return designProductPost(b, item, hero, headline);
   let paid = false;
   try {
     const heroBytes = await readMediaBytes(hero);
@@ -237,7 +239,7 @@ async function designFromPhotos(b: BrandBrain, item: ContentItem, choice: PhotoC
         {
           prompt: `Create a new, finished advertising photograph for an Instagram post about: "${topic}".
 Art direction: ${copy.visualPrompt}
-${opts.request ? `The owner asked for this change: "${opts.request}".\n` : ""}Photo 1 is the business's real photo (${hero.altText ?? "their product"}) and its product is the subject: keep the product itself true (same kind, cut, shape, colour, texture), and give it a new composition, angle, light and setting; do not copy the framing or the background of the photo.
+${opts.request ? `The owner asked for this change: "${opts.request}".\n` : ""}Photo 1 is the business's real photo (${hero.altText ?? "their product"}) and its product is the subject: keep the product itself true (same kind, cut, shape, colour, texture), and give it a new composition, angle, light and setting; do not copy the framing or the background of the photo.${isPastPost(hero) ? " Photo 1 is an old ad of theirs: take only the product from it, without its text, logo, packaging or layout." : ""}
 ${support.map((m, i) => `Photo ${i + 2} is another real photo of theirs (${m.altText ?? "their place"})${isReference(m) ? ": use it only to know what the place looks like, never repeat it" : ": use what helps the subject"}.`).join("\n")}
 Any shelf, counter or display in the picture is full and tidy, never empty. If a sign or a label would be visible, leave it out of the frame or out of focus. Photorealistic, natural colours, appetising where it is food, clean background, room to breathe near the top corners.${fix ? `\nA previous attempt was rejected for: ${fix}. Avoid it.` : ""}`,
           aspectRatio: aspectFor(item.type), style: b.profile?.visualStyle ?? undefined, references, count: 1,
@@ -284,7 +286,7 @@ export async function generatePost(businessId: string, contentItemId: string, ag
       const b = await loadBrandBrain(businessId);
       const seed = await latestVersion(contentItemId);
       await progress("Writing your caption...");
-      const { images: pool, catalog } = await reelPool(businessId, seed, agentRunId, item.id);
+      const { images: pool, catalog } = await reelPool(businessId, seed, agentRunId, item.id, item.type !== "CAROUSEL");
       const copy = await writePostCopy(b, item, seed, agentRunId, undefined, catalog);
       await progress("Designing your visual...");
       let links: MediaLink[];
@@ -450,7 +452,7 @@ export async function generateReel(businessId: string, contentItemId: string, ag
 }
 
 /** The owner's real media a Reel can use, catalogued (described once by vision) with refs img1…/vid1… for the writer. */
-async function reelPool(businessId: string, seed: Awaited<ReturnType<typeof latestVersion>>, agentRunId?: string, itemId?: string) {
+async function reelPool(businessId: string, seed: Awaited<ReturnType<typeof latestVersion>>, agentRunId?: string, itemId?: string, withPastPosts = false) {
   const media = await brandMedia(businessId);
   // Only real media the owner attached; a previous version's AI output (the old Reel, its cover) is never a scene.
   const seedReal = seed?.media.filter((m) => (m.media.source !== "GENERATED" || m.media.tags.includes("edited")) && !m.media.deletedAt && !m.media.tags.includes("logo")).map((m) => m.media) ?? [];
@@ -460,13 +462,15 @@ async function reelPool(businessId: string, seed: Awaited<ReturnType<typeof late
   const byAge = (a: MediaFile, z: MediaFile) => a.createdAt.getTime() - z.createdAt.getTime() || a.id.localeCompare(z.id);
   // Pictures the owner had edited for a Reel stay available, so an edit is never paid for twice.
   const edited = await prisma.mediaFile.findMany({ where: { businessId, kind: "IMAGE", deletedAt: null, tags: { has: "edited" } }, orderBy: { createdAt: "desc" }, take: 6 });
-  let images = uniq([...seedReal.filter((m) => m.kind === "IMAGE"), ...edited, ...media.productImages, ...media.businessImages]).sort(byAge).slice(-40);
+  let images = uniq([...seedReal.filter((m) => m.kind === "IMAGE"), ...edited, ...media.productImages, ...media.businessImages, ...(withPastPosts ? media.pastPosts : [])]).sort(byAge).slice(-40);
+  const past = new Set(media.pastPosts.map((m) => m.id));
   // Like a designer, look through the folder first: what is each photo / screenshot?
   await describeMedia(businessId, images, agentRunId);
   // Freshly described templates leave the pool too.
   images = images.filter((m) => !isTemplate(m));
+  if (withPastPosts) for (const m of images) if (past.has(m.id)) m.tags.push(PAST_POST);
   const used = itemId ? await photoUsage(businessId, itemId) : new Map<string, number>();
-  const note = (m: MediaFile) => `${isReference(m) ? ", reference only" : ""}${used.get(m.id) ? ", already used" : ""}`;
+  const note = (m: MediaFile) => `${isReference(m) ? ", reference only" : isPastPost(m) ? ", their old ad: name it only when no photo shows the subject" : ""}${used.get(m.id) ? ", already used" : ""}`;
   const catalog = [
     ...images.map((m, k) => `img${k + 1} (${mediaView(m) ?? "photo"}${note(m)}): ${m.altText || m.fileName}`),
     ...videos.slice(0, 10).map((m, k) => `vid${k + 1} (video): ${m.altText || m.fileName}`),
@@ -914,6 +918,10 @@ export async function composeReelJob(p: JobPayloads["reel.compose"]) {
   if (reel?.renderStatus === "SUCCEEDED") return { skipped: true };
   const plan = await renderPlan(p.versionId);
   const b = await loadBrandBrain(p.businessId);
+  // Counted before the heavy work: when a first try killed the process (memory), the next one skips the browser.
+  const row = await prisma.contentVersion.findUniqueOrThrow({ where: { id: p.versionId }, select: { script: true } });
+  const tries = Number((row.script as { composeTries?: number } | null)?.composeTries) || 0;
+  await prisma.contentVersion.update({ where: { id: p.versionId }, data: { script: { ...((row.script ?? {}) as Prisma.JsonObject), composeTries: tries + 1 } } });
   const owned = async (id?: string) => (id ? prisma.mediaFile.findFirst({ where: { id, businessId: p.businessId, deletedAt: null } }) : null);
   const workDir = await mkdtemp(join(tmpdir(), "reel-"));
   try {
@@ -930,7 +938,7 @@ export async function composeReelJob(p: JobPayloads["reel.compose"]) {
     const scenes: ComposeScene[] = [];
     let look: Awaited<ReturnType<typeof brandLook>> | undefined;
     // Screen moments and the end card are filmed as real motion design when a local Chrome is available.
-    let studio: MotionStudio | null | undefined;
+    let studio = (tries > 0 ? null : undefined) as MotionStudio | null | undefined;
     const motion = async () => (studio === undefined ? (studio = await openMotionStudio()) : studio);
     try {
     for (const [i, s] of plan.entries()) {
@@ -953,7 +961,7 @@ export async function composeReelJob(p: JobPayloads["reel.compose"]) {
             // A real screenshot → designed product shot (device on the brand backdrop, headline above, motion).
             look ??= await brandLook(b.business.id).catch(() => null);
             const surf = brandSurface(b.profile?.brandColors ?? []);
-            const st = await motion();
+            const st = canFilmScreens() ? await motion() : null;
             if (st) {
               try {
                 const out = join(workDir, `scene-${i}.mp4`);
@@ -1095,7 +1103,7 @@ export async function reviseItem(p: { businessId: string; contentItemId: string;
   try {
     const b = await loadBrandBrain(p.businessId);
     if (item.type === "REEL") return await reviseReel(b, item, current, p);
-    const { images, catalog } = await reelPool(p.businessId, current, undefined, item.id);
+    const { images, catalog } = await reelPool(p.businessId, current, undefined, item.id, item.type !== "CAROUSEL");
     const imageCount = current.media.filter((m) => m.role === "main" || m.role === "slide").length;
     const rev = await reviseContent(b, item, current, p.request, undefined, catalog, imageCount);
     const regenerate = p.regenerateVisual || rev.regenerateVisual;
@@ -1114,7 +1122,7 @@ export async function reviseItem(p: { businessId: string; contentItemId: string;
       // neither this post's current picture nor another post shows.
       const shown = new Set(current.media.flatMap((m) => [m.mediaId, ...m.media.tags.filter((t) => t.startsWith("from:")).map((t) => t.slice(5))]));
       const choice: PhotoChoice<MediaFile> | null = ownerPick
-        ? { hero: ownerPick, support: [], spare: ownerPick }
+        ? { hero: ownerPick, support: [], spare: isPastPost(ownerPick) ? null : ownerPick }
         : choosePhotos(images, [], await photoUsage(p.businessId, item.id), shown);
       const text = { visualPrompt: rev.visualPrompt, headline: rev.headline, textOverlay: rev.textOverlay };
       const visual = choice ? await designFromPhotos(b, item, choice, text, { request: p.request }) : await createVisual(b, item, text);

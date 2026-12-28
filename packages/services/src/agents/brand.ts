@@ -131,6 +131,12 @@ export function brandContext(b: BrandBrain): string {
 }
 
 /**
+ * Words the owner's customers in the Galilee really say, where the model tends to pick another region's word.
+ * Checked with a local owner; used for captions and for every spoken line.
+ */
+const LOCAL_WORDS = "the charcoal grill is كانون (الكانون، عالكانون), never منقل; the butcher is لحّام (اللحّام), never ملحّم / ملحم / جزّار / قصّاب; the butcher shop is ملحمة. This holds even when the Brand Brain, the planner's notes or an earlier version use the other word";
+
+/**
  * How the content should sound, beyond "which language". Arabic for an Israeli business means the
  * colloquial Arabic of Arab citizens of Israel ("عرب الـ48": Galilee, Triangle, Negev, mixed cities),
  * not Modern Standard Arabic and not Gulf/Egyptian dialects, which read as foreign or as an ad agency.
@@ -143,6 +149,7 @@ Arabic style (important): write the way Arabs in Israel ("عرب الـ48") actu
 - Spell words the way locals write them on Instagram (e.g. "عنّا" not "لدينا", "بدكم" not "تريدون", "منيح" not "جيد", "هيك" not "هكذا").
 - Never use Modern Standard / formal Arabic phrasing (لدينا، نقدّم لكم، يسرّنا، حيث أنّ، تريدون، قم بـ) except in a short formal line when the brand tone is formal.
 - Never use Egyptian, Gulf or Lebanese-only words (دلوقتي، إزيك، زي كده، إيش، وايد، شلونك، هيدا).
+- Local vocabulary: ${LOCAL_WORDS}.
 - Hebrew loanwords only where locals genuinely use them in writing and only if the brand already does; otherwise keep it Arabic.
 - Local context: prices in ₪ (شيكل), local towns and places by their Arabic names, local occasions and habits (العرس، العيد، رمضان، الحارة، البلد).
 - Voiceover lines must sound natural when read aloud by a local speaker: short sentences, spoken rhythm, no tashkeel except where needed to avoid a misreading.
@@ -159,7 +166,7 @@ function inIsrael(b: BrandBrain): boolean {
 export function spokenDialect(b: BrandBrain): string {
   if (b.locale === "ar") {
     return inIsrael(b)
-      ? "the everyday spoken Arabic of Arab citizens of Israel (\"عرب الـ48\", Galilee / Triangle): colloquial northern Palestinian, e.g. شو، هيك، كتير، بدّك، منيح، إشي، هلّأ، مش، ليش، عشان، بلاش/ببلاش, with the Hebrew loanwords people there really use when natural. Never Egyptian, Gulf or formal MSA"
+      ? "the everyday spoken Arabic of Arab citizens of Israel (\"عرب الـ48\", Galilee / Triangle): colloquial northern Palestinian, e.g. شو، هيك، كتير، بدّك، منيح، إشي، هلّأ، مش، ليش، عشان، بلاش/ببلاش, with the Hebrew loanwords people there really use when natural. Never Egyptian, Gulf or formal MSA. Local vocabulary: " + LOCAL_WORDS
       : "the everyday colloquial Arabic of the business's own city and customers (never formal MSA in speech)";
   }
   if (b.locale === "he") return "natural everyday Israeli Hebrew, as people really talk";

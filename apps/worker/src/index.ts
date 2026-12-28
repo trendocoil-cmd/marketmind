@@ -1,5 +1,6 @@
 import { UnrecoverableError, Worker, type Job } from "bullmq";
 import { CRON, JOB_QUEUE, QUEUES, createLogger, toAppError, type JobName, type QueueName } from "@marketmind/core";
+import sharp from "sharp";
 import { getQueue, redisConnection } from "@marketmind/core/queue/client";
 import { prisma } from "@marketmind/db";
 import { finalFailure, runJob } from "@marketmind/services/jobs/runner";
@@ -10,6 +11,10 @@ import { finalFailure, runJob } from "@marketmind/services/jobs/runner";
  * (shared with the dev inline driver). Scale horizontally by running more instances.
  */
 const log = createLogger("worker");
+
+// Pictures are processed one at a time with no cache: on a 1 GB host the memory belongs to the video encoder.
+sharp.cache(false);
+sharp.concurrency(1);
 
 const CONCURRENCY: Record<QueueName, number> = {
   [QUEUES.ai]: 5,

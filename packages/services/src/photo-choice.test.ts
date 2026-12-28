@@ -13,6 +13,14 @@ test("the empty shop is never the subject, only a reference for the place", () =
   assert.notEqual(choosePhotos(lib, ["img1"], new Map())!.hero.id, "shop");
 });
 
+test("an old ad is only a source when no real photo shows the subject, and is never published again", () => {
+  const ad = { id: "ad", tags: ["view:mockup", "past-post"] };
+  const c = choosePhotos([...lib, ad], ["img5"], new Map())!;
+  assert.equal(c.hero.id, "ad");
+  assert.notEqual(c.spare?.id, "ad");
+  assert.equal(choosePhotos([...lib, ad], ["img5", "img2"], new Map())!.hero.id, "ribs");
+});
+
 test("two posts on the same subject get different photos when there are two", () => {
   assert.equal(choosePhotos(lib, ["img2", "img4"], new Map([["ribs", 1]]))!.hero.id, "ribs2");
 });
