@@ -71,7 +71,7 @@ export async function cutAudio(input: string, fromSec: number, toSec: number, ou
 /** Plays a finished video slightly faster (picture and sound together). */
 export async function speedVideo(input: string, out: string, factor: number): Promise<void> {
   const f = Math.min(1.08, Math.max(1, factor)).toFixed(4);
-  await run(["-v", "error", "-y", "-i", input, "-filter_complex", `[0:v]setpts=PTS/${f}[v];[0:a]atempo=${f}[a]`, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out], 300_000);
+  await run(["-v", "error", "-y", "-threads", "1", "-i", input, "-filter_complex", `[0:v]setpts=PTS/${f}[v];[0:a]atempo=${f}[a]`, "-map", "[v]", "-map", "[a]", ...LOW_MEMORY, "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-x264-params", "rc-lookahead=10:sync-lookahead=0", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out], 300_000);
 }
 
 /** Plays a voice clip slightly faster (factor ≤ 1.15 keeps it natural); returns mp3 bytes. */
@@ -211,128 +211,35 @@ export async function toPng(bytes: Uint8Array, width?: number): Promise<Buffer> 
 
 // ───────────── Composition ─────────────
 
+/**
+ * Memory-safe settings for every encode: hosts report many CPU cores, and ffmpeg would keep dozens of 1080×1920
+ * frames per core in memory. Two threads is plenty for a 30-second Reel.
+ */
+export const LOW_MEMORY = ["-threads", "2"] as const;
+const LOW_MEMORY_FILTERS = ["-filter_threads", "1", "-filter_complex_threads", "1"];
+
+/**
+ * One scene at a time, then a plain join. Doing it all in one ffmpeg graph held every scene's frames at once
+ * (~1.9 GB for a 7-scene Reel) and the 1 GB worker was killed in the middle of every Reel. Scenes are encoded
+ * alike, so joining them copies the picture without re-encoding; the sound is mixed in the same last step.
+ */
 export async function composeReel(opts: { scenes: ComposeScene[]; workDir: string; outPath: string; logoPath?: string; rtl: boolean; accent?: string; musicPath?: string; whooshPath?: string }): Promise<{ durationSec: number }> {
   const { scenes } = opts;
   if (!scenes.length) throw new AppError("VIDEO_GENERATION_FAILED", "Nothing to compose");
-  const args: string[] = ["-hide_banner", "-loglevel", "error", "-y"];
-  const filters: string[] = [];
-  let idx = 0;
-  const total = scenes.reduce((a, s) => a + s.durationSec, 0);
-
-  // Inputs: scene media, caption PNG, voice (optional) per scene; then logo; then a silent bed.
-  const sceneIn: number[] = [];
-  const capIn: number[] = [];
-  const voiceIn: (number | null)[] = [];
-  const clipHasAudio: boolean[] = [];
-  const layerIn: number[][] = [];
-  for (const [i, s] of scenes.entries()) {
-    if (s.kind === "image") args.push("-loop", "1", "-framerate", String(FPS), "-t", s.durationSec.toFixed(2), "-i", s.path);
-    else args.push("-i", s.path);
-    sceneIn.push(idx++);
-    const li: number[] = [];
-    for (const l of s.layers ?? []) {
-      args.push("-loop", "1", "-framerate", String(FPS), "-t", s.durationSec.toFixed(2), "-i", l.path);
-      li.push(idx++);
-    }
-    layerIn.push(li);
-    const cap = join(opts.workDir, `cap-${i}.png`);
-    await writeFile(cap, await captionPng({ headline: s.headline, subtitle: s.subtitle, rtl: opts.rtl, accent: opts.accent }));
-    args.push("-i", cap);
-    capIn.push(idx++);
-    if (s.voicePath && !s.clipAudio) {
-      args.push("-i", s.voicePath);
-      voiceIn.push(idx++);
-    } else voiceIn.push(null);
-    clipHasAudio.push(s.kind === "video" && !!s.clipAudio && (await hasAudio(s.path)));
-  }
-  let logoIn: number | null = null;
-  if (opts.logoPath) {
-    args.push("-i", opts.logoPath);
-    logoIn = idx++;
-  }
-  args.push("-f", "lavfi", "-t", total.toFixed(2), "-i", "anullsrc=r=44100:cl=stereo");
-  const silenceIn = idx++;
-  let musicIn: number | null = null;
-  if (opts.musicPath) {
-    args.push("-stream_loop", "-1", "-i", opts.musicPath);
-    musicIn = idx++;
-  }
-  let whooshIn: number | null = null;
-  if (opts.whooshPath && scenes.length > 1) {
-    args.push("-i", opts.whooshPath);
-    whooshIn = idx++;
-  }
-
-  let t = 0;
-  const audioLabels: string[] = [`[${silenceIn}:a]`];
-  for (const [i, s] of scenes.entries()) {
-    const d = s.durationSec.toFixed(3);
-    const v =
-      s.kind === "image" && s.layers
-        ? `[${sceneIn[i]}:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,fps=${FPS},trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p`
-        : s.kind === "image"
-        ? // Slow push-in on stills (crop window drifts down) — cheap and smooth.
-          `[${sceneIn[i]}:v]scale=${Math.round(W * 1.1)}:${Math.round(H * 1.1)}:force_original_aspect_ratio=increase,crop=${Math.round(W * 1.1)}:${Math.round(H * 1.1)},crop=${W}:${H}:x='(in_w-out_w)/2':y='(in_h-out_h)*t/${d}',setsar=1,fps=${FPS},trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p`
-        : `[${sceneIn[i]}:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,fps=${FPS},tpad=stop_mode=clone:stop_duration=${d},trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p`;
-    // Clean cuts between scenes (a dip to black flashes on light designs); only the opening fades in.
-    filters.push(`${v}${i === 0 ? ",fade=t=in:st=0:d=0.18" : ""}[v${i}]`);
-    // Motion layers: each fades in and rises into place with an ease-out (cubic), then drifts gently.
-    let base = `v${i}`;
-    for (const [k, l] of (s.layers ?? []).entries()) {
-      const p = `min(max((t-${l.delay})/0.6,0),1)`;
-      const y = `${l.rise}*pow(1-${p},3)-${l.drift ?? 0}*t/${d}`;
-      filters.push(`[${layerIn[i]![k]}:v]format=rgba,setpts=PTS-STARTPTS,fade=t=in:st=${l.delay}:d=0.45:alpha=1[l${i}_${k}]`);
-      filters.push(`[${base}][l${i}_${k}]overlay=x=0:y='${y}':eval=frame:format=auto[b${i}_${k}]`);
-      base = `b${i}_${k}`;
-    }
-    filters.push(`[${base}][${capIn[i]}:v]overlay=0:0:format=auto,format=yuv420p[s${i}]`);
-    const delay = Math.round(t * 1000);
-    if (voiceIn[i] !== null) {
-      filters.push(`[${voiceIn[i]}:a]aresample=44100,aformat=channel_layouts=stereo,atrim=0:${d},asetpts=PTS-STARTPTS,adelay=${delay}|${delay}[a${i}]`);
-      audioLabels.push(`[a${i}]`);
-    } else if (clipHasAudio[i]) {
-      filters.push(`[${sceneIn[i]}:a]aresample=44100,aformat=channel_layouts=stereo,atrim=0:${d},asetpts=PTS-STARTPTS,adelay=${delay}|${delay}[a${i}]`);
-      audioLabels.push(`[a${i}]`);
-    }
-    t += s.durationSec;
-  }
-  filters.push(`${scenes.map((_, i) => `[s${i}]`).join("")}concat=n=${scenes.length}:v=1:a=0[vc]`);
-  if (logoIn !== null) {
-    filters.push(`[${logoIn}:v]scale=170:-1,format=rgba,colorchannelmixer=aa=0.92[logo]`);
-    filters.push(`[vc][logo]overlay=${opts.rtl ? "48" : "W-w-48"}:96[vout]`);
-  } else filters.push(`[vc]null[vout]`);
-  // Soft "motion" swoosh on every cut (slightly before it, so it lands on the transition).
-  if (whooshIn !== null) {
-    const cuts: number[] = [];
-    let at = 0;
-    for (const s of scenes.slice(0, -1)) cuts.push((at += s.durationSec));
-    filters.push(`[${whooshIn}:a]aresample=44100,aformat=channel_layouts=stereo,volume=0.45,asplit=${cuts.length}${cuts.map((_, k) => `[w${k}]`).join("")}`);
-    for (const [k, c] of cuts.entries()) {
-      const ms = Math.max(0, Math.round((c - 0.18) * 1000));
-      filters.push(`[w${k}]adelay=${ms}|${ms}[wd${k}]`);
-      audioLabels.push(`[wd${k}]`);
-    }
-  }
-  filters.push(`${audioLabels.join("")}amix=inputs=${audioLabels.length}:normalize=0:duration=first[speech]`);
-  if (musicIn !== null) {
-    // Music bed under the voice: ducked whenever someone speaks, faded in/out at the edges.
-    filters.push(`[${musicIn}:a]aresample=44100,aformat=channel_layouts=stereo,atrim=0:${total.toFixed(3)},asetpts=PTS-STARTPTS,volume=0.32,afade=t=in:d=0.8,afade=t=out:st=${Math.max(0, total - 1.5).toFixed(2)}:d=1.5[mus]`);
-    filters.push(`[speech]asplit=2[sp1][sp2]`);
-    filters.push(`[mus][sp1]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=400[duck]`);
-    filters.push(`[sp2][duck]amix=inputs=2:normalize=0:duration=first,loudnorm=I=-14:TP=-1.5:LRA=11,atrim=0:${total.toFixed(3)}[aout]`);
-  } else filters.push(`[speech]loudnorm=I=-14:TP=-1.5:LRA=11,atrim=0:${total.toFixed(3)}[aout]`);
-
-  args.push(
-    "-filter_complex", filters.join(";"),
-    "-map", "[vout]", "-map", "[aout]",
-    "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-profile:v", "high", "-pix_fmt", "yuv420p", "-r", String(FPS),
-    "-c:a", "aac", "-b:a", "160k", "-ar", "44100",
-    "-movflags", "+faststart", "-t", total.toFixed(3),
-    opts.outPath,
-  );
   const started = Date.now();
+  // Scene boundaries sit on whole frames, so rounding never adds up and the voice stays in sync.
+  const bounds = [0];
+  for (const s of scenes) bounds.push(bounds.at(-1)! + s.durationSec);
+  const frameAt = bounds.map((x) => Math.round(x * FPS));
+  const total = frameAt.at(-1)! / FPS;
   try {
-    await run(args, 10 * 60_000);
+    const parts: string[] = [];
+    for (const [i, s] of scenes.entries()) {
+      parts.push(await renderScenePart(s, i, Math.max(1, frameAt[i + 1]! - frameAt[i]!), opts));
+    }
+    const list = join(opts.workDir, "parts.txt");
+    await writeFile(list, parts.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n"));
+    await joinWithSound(scenes, frameAt.map((f) => f / FPS), total, list, opts);
   } catch (err) {
     if (err instanceof AppError) throw err;
     log.error("compose.ffmpeg_failed", { stderr: String((err as { stderr?: string }).stderr ?? "").slice(-1500) });
@@ -340,6 +247,100 @@ export async function composeReel(opts: { scenes: ComposeScene[]; workDir: strin
   }
   log.info("compose.done", { scenes: scenes.length, durationSec: total, ms: Date.now() - started });
   return { durationSec: total };
+}
+
+/** The picture of one scene (media, motion layers, captions, logo) as a silent mp4 of exactly `frames` frames. */
+async function renderScenePart(s: ComposeScene, i: number, frames: number, opts: Parameters<typeof composeReel>[0]): Promise<string> {
+  const d = (frames / FPS).toFixed(3);
+  // Decoders run on one thread too: each extra one holds its own full frames.
+  const still = ["-threads", "1", "-loop", "1", "-framerate", String(FPS), "-t", d, "-i"];
+  const args: string[] = ["-hide_banner", "-loglevel", "error", "-y", ...LOW_MEMORY_FILTERS];
+  const filters: string[] = [];
+  let idx = 0;
+  const push = !s.layers && s.kind === "image";
+  if (s.kind === "image") {
+    // Sized once here instead of on every frame inside ffmpeg.
+    const k = push ? 1.1 : 1;
+    const sized = join(opts.workDir, `sized-${i}.png`);
+    await writeFile(sized, await sharp(await readFile(s.path), { limitInputPixels: 80_000_000 }).resize(Math.round(W * k), Math.round(H * k), { fit: "cover" }).png({ compressionLevel: 3 }).toBuffer());
+    args.push(...still, sized);
+  } else args.push("-threads", "1", "-i", s.path);
+  idx++;
+  const v = push
+    ? // Slow push-in on stills (crop window drifts down) — cheap and smooth.
+      `[0:v]crop=${W}:${H}:x='(in_w-out_w)/2':y='(in_h-out_h)*t/${d}',setsar=1,fps=${FPS},format=yuv420p`
+    : s.kind === "image"
+      ? `[0:v]setsar=1,fps=${FPS},format=yuv420p`
+      : `[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,fps=${FPS},tpad=stop_mode=clone:stop_duration=${d},trim=duration=${d},setpts=PTS-STARTPTS,format=yuv420p`;
+  // Clean cuts between scenes (a dip to black flashes on light designs); only the opening fades in.
+  filters.push(`${v}${i === 0 ? ",fade=t=in:st=0:d=0.18" : ""}[b]`);
+  let base = "b";
+  // Motion layers: each fades in and rises into place with an ease-out (cubic), then drifts gently.
+  for (const [k, l] of (s.layers ?? []).entries()) {
+    args.push(...still, l.path);
+    const p = `min(max((t-${l.delay})/0.6,0),1)`;
+    const y = `${l.rise}*pow(1-${p},3)-${l.drift ?? 0}*t/${d}`;
+    filters.push(`[${idx++}:v]format=rgba,setpts=PTS-STARTPTS,fade=t=in:st=${l.delay}:d=0.45:alpha=1[l${k}]`);
+    filters.push(`[${base}][l${k}]overlay=x=0:y='${y}':eval=frame:format=auto[b${k}]`);
+    base = `b${k}`;
+  }
+  const cap = join(opts.workDir, `cap-${i}.png`);
+  await writeFile(cap, await captionPng({ headline: s.headline, subtitle: s.subtitle, rtl: opts.rtl, accent: opts.accent }));
+  args.push("-i", cap);
+  filters.push(`[${base}][${idx++}:v]overlay=0:0:format=auto[c]`);
+  base = "c";
+  if (opts.logoPath) {
+    args.push("-i", opts.logoPath);
+    filters.push(`[${idx++}:v]scale=170:-1,format=rgba,colorchannelmixer=aa=0.92[logo]`);
+    filters.push(`[c][logo]overlay=${opts.rtl ? "48" : "W-w-48"}:96[d]`);
+    base = "d";
+  }
+  filters.push(`[${base}]format=yuv420p[vout]`);
+  const out = join(opts.workDir, `part-${i}.mp4`);
+  args.push(
+    "-filter_complex", filters.join(";"), "-map", "[vout]", "-an", "-frames:v", String(frames),
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-profile:v", "high", "-pix_fmt", "yuv420p", "-r", String(FPS), "-video_track_timescale", "15360", ...LOW_MEMORY, "-x264-params", "rc-lookahead=10:sync-lookahead=0", out,
+  );
+  await run(args, 5 * 60_000);
+  return out;
+}
+
+/** Joins the scene pictures (no re-encode) and mixes the voice, cut swooshes and ducked music under them. */
+async function joinWithSound(scenes: ComposeScene[], starts: number[], total: number, list: string, opts: Parameters<typeof composeReel>[0]): Promise<void> {
+  const args: string[] = ["-hide_banner", "-loglevel", "error", "-y", ...LOW_MEMORY_FILTERS, "-f", "concat", "-safe", "0", "-i", list, "-f", "lavfi", "-t", total.toFixed(3), "-i", "anullsrc=r=44100:cl=stereo"];
+  let idx = 2;
+  const filters: string[] = [];
+  const labels = ["[1:a]"];
+  for (const [i, s] of scenes.entries()) {
+    const src = s.clipAudio ? (s.kind === "video" && (await hasAudio(s.path)) ? s.path : null) : s.voicePath;
+    if (!src) continue;
+    const delay = Math.round(starts[i]! * 1000);
+    args.push("-vn", "-i", src);
+    filters.push(`[${idx++}:a]aresample=44100,aformat=channel_layouts=stereo,atrim=0:${(starts[i + 1]! - starts[i]!).toFixed(3)},asetpts=PTS-STARTPTS,adelay=${delay}|${delay}[a${i}]`);
+    labels.push(`[a${i}]`);
+  }
+  // Soft "motion" swoosh on every cut (slightly before it, so it lands on the transition).
+  if (opts.whooshPath && scenes.length > 1) {
+    const cuts = starts.slice(1, -1);
+    args.push("-i", opts.whooshPath);
+    filters.push(`[${idx++}:a]aresample=44100,aformat=channel_layouts=stereo,volume=0.45,asplit=${cuts.length}${cuts.map((_, k) => `[w${k}]`).join("")}`);
+    for (const [k, c] of cuts.entries()) {
+      const ms = Math.max(0, Math.round((c - 0.18) * 1000));
+      filters.push(`[w${k}]adelay=${ms}|${ms}[wd${k}]`);
+      labels.push(`[wd${k}]`);
+    }
+  }
+  filters.push(`${labels.join("")}amix=inputs=${labels.length}:normalize=0:duration=first[speech]`);
+  if (opts.musicPath) {
+    // Music bed under the voice: ducked whenever someone speaks, faded in/out at the edges.
+    args.push("-stream_loop", "-1", "-i", opts.musicPath);
+    filters.push(`[${idx++}:a]aresample=44100,aformat=channel_layouts=stereo,atrim=0:${total.toFixed(3)},asetpts=PTS-STARTPTS,volume=0.32,afade=t=in:d=0.8,afade=t=out:st=${Math.max(0, total - 1.5).toFixed(2)}:d=1.5[mus]`);
+    filters.push(`[speech]asplit=2[sp1][sp2]`);
+    filters.push(`[mus][sp1]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=400[duck]`);
+    filters.push(`[sp2][duck]amix=inputs=2:normalize=0:duration=first,loudnorm=I=-14:TP=-1.5:LRA=11,atrim=0:${total.toFixed(3)}[aout]`);
+  } else filters.push(`[speech]loudnorm=I=-14:TP=-1.5:LRA=11,atrim=0:${total.toFixed(3)}[aout]`);
+  args.push("-filter_complex", filters.join(";"), "-map", "0:v", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-movflags", "+faststart", "-t", total.toFixed(3), opts.outPath);
+  await run(args, 5 * 60_000);
 }
 
 /** A JPEG frame (cover image) from the composed Reel. */

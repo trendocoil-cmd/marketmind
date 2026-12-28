@@ -61,6 +61,8 @@ export interface ImageRequest {
   aspectRatio: "1:1" | "4:5" | "9:16" | "16:9";
   /** Reference images (signed URLs) — logo, product photos — for brand consistency. */
   referenceImageUrls?: string[];
+  /** The business's own photos the picture is built from (bytes): the first is the main subject. */
+  references?: { data: Uint8Array; mimeType: string }[];
   brandColors?: string[];
   style?: string;
   count?: number;

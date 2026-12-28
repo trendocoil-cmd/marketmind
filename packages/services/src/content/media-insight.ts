@@ -26,6 +26,7 @@ const InsightSchema = z.object({
       ref: z.string(),
       view: z.enum(MEDIA_VIEWS),
       description: z.string().describe("one short English sentence: what it shows (which screen / feature / product / place), so a video editor can pick it"),
+      use: z.enum(["hero", "reference"]).describe("photo only (hero otherwise). hero = a professional would publish it as it is: the product or the work is the clear, attractive subject. reference = only good for knowing what the place or thing looks like: empty or half-empty shelves, counters, tables or floor, a building or room with nothing happening, dark, blurry, cluttered or badly cropped"),
       templateLogo: z.boolean().describe("template only: the business logo is printed on it"),
       templateCard: z.boolean().describe("template only: it has a big empty card/box placeholder"),
     }),
@@ -38,10 +39,16 @@ export function mediaView(m: Pick<MediaFile, "tags">): MediaView | null {
   return v && (MEDIA_VIEWS as readonly string[]).includes(v) ? v : null;
 }
 
-/** Describes the images that were never described (at most 12 per call). Best effort: failures leave them undescribed. */
+/** Not looked at yet, or a photo described before "can it be published?" was asked. */
+const undescribed = (m: MediaFile) => m.kind === "IMAGE" && (!mediaView(m) || (mediaView(m) === "photo" && !m.tags.some((t) => t.startsWith("use:"))));
+
+/** Describes the images that were never described (12 per call, up to 36 a time). Best effort: failures leave them undescribed. */
 export async function describeMedia(businessId: string, files: MediaFile[], agentRunId?: string): Promise<void> {
-  const todo = files.filter((m) => m.kind === "IMAGE" && !mediaView(m)).slice(0, 12);
-  if (!todo.length) return;
+  const todo = files.filter(undescribed).slice(0, 36);
+  for (let i = 0; i < todo.length; i += 12) await describeBatch(businessId, todo.slice(i, i + 12), agentRunId);
+}
+
+async function describeBatch(businessId: string, todo: MediaFile[], agentRunId?: string): Promise<void> {
   try {
     const images: { data: Uint8Array; mimeType: string }[] = [];
     for (const m of todo) {
@@ -52,19 +59,19 @@ export async function describeMedia(businessId: string, files: MediaFile[], agen
       { businessId, agent: "REEL_CREATOR", operation: "media.describe", agentRunId },
       {
         system: "You catalogue a small business's own media for its video editor. Be precise and short.",
-        prompt: `There are ${todo.length} images, in order: ${todo.map((_, i) => `img${i + 1}`).join(", ")}. For each, return its ref, its view (mobile_screen = a raw phone app/web screenshot; desktop_screen = a raw desktop/browser screenshot; mockup = an already designed marketing graphic, e.g. devices or cards composed on a background; photo = a real camera photo; template = an EMPTY branded background or layout with no real content, maybe with the logo, soft shapes or an empty card, made to put text/screens on) and for templates whether the logo is on it and whether it has an empty card; a one-sentence description of what it shows.`,
+        prompt: `There are ${todo.length} images, in order: ${todo.map((_, i) => `img${i + 1}`).join(", ")}. For each, return its ref, its view (mobile_screen = a raw phone app/web screenshot; desktop_screen = a raw desktop/browser screenshot; mockup = an already designed marketing graphic, e.g. devices or cards composed on a background; photo = a real camera photo; template = an EMPTY branded background or layout with no real content, maybe with the logo, soft shapes or an empty card, made to put text/screens on) and for templates whether the logo is on it and whether it has an empty card; for photos whether it is a hero or only a reference (be strict: an empty display or an empty shop never sells anything); a one-sentence description of what it shows, naming what is empty if something is.`,
         schema: InsightSchema,
         schemaName: "media_insight",
         images,
         effort: "low",
         maxTokens: 2000,
       },
-      () => ({ items: todo.map((_, i) => ({ ref: `img${i + 1}`, view: "photo" as const, description: "", templateLogo: false, templateCard: false })) }),
+      () => ({ items: todo.map((_, i) => ({ ref: `img${i + 1}`, view: "photo" as const, use: "hero" as const, description: "", templateLogo: false, templateCard: false })) }),
     );
     for (const [i, m] of todo.entries()) {
       const it = data.items.find((x) => x.ref === `img${i + 1}`);
       if (!it) continue;
-      const tags = [`view:${it.view}`, ...(it.view === "template" ? [...(it.templateLogo ? ["tpl:logo"] : []), ...(it.templateCard ? ["tpl:card"] : [])] : [])];
+      const tags = [...(mediaView(m) ? [] : [`view:${it.view}`]), ...((mediaView(m) ?? it.view) === "photo" ? [`use:${it.use}`] : []), ...(!mediaView(m) && it.view === "template" ? [...(it.templateLogo ? ["tpl:logo"] : []), ...(it.templateCard ? ["tpl:card"] : [])] : [])];
       await prisma.mediaFile.update({ where: { id: m.id }, data: { tags: { push: tags }, altText: it.description.slice(0, 300) || m.altText } });
       m.tags.push(...tags);
       m.altText = it.description.slice(0, 300) || m.altText;

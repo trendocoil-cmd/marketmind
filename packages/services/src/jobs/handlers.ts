@@ -10,6 +10,7 @@ import { collectAll, fetchAccountMetrics, fetchContentMetrics, generateMonthlyRe
 import { processRenewals, renewSubscription } from "../billing";
 import { composeReelJob, generatePost, generateReel, onReelRenderFailed, pollReelRender, reviseItem } from "../content/production";
 import { produceIdea, queueDueProduction } from "../content/just-in-time";
+import { recoverStuckContent } from "../content/recover";
 import { startGeneration } from "../content/workflow";
 import { getEntitlements, limitOf } from "../entitlements";
 import { alertAdmins, deliverNotification } from "../notifications";
@@ -126,6 +127,7 @@ export const handlers: { [N in JobName]: Handler<N> } = {
   "cron.renewSubscriptions": h(async () => processRenewals()),
   "cron.collectAnalytics": h(async () => collectAll()),
   "cron.produceDue": h(async () => queueDueProduction()),
+  "cron.recoverStuck": h(async () => recoverStuckContent()),
   "cron.monthlyCycle": h(async (_d, ctx) => {
     const businesses = await prisma.business.findMany({
       where: { deletedAt: null, suspendedAt: null, subscriptions: { some: { status: { in: ["ACTIVE", "TRIALING"] } } } },

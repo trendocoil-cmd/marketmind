@@ -286,7 +286,7 @@ export async function openMotionStudio(): Promise<MotionStudio | null> {
         for (const a of document.getAnimations()) a.pause();
       });
       const frames = Math.max(1, Math.round(durationSec * FPS));
-      const ff = spawn(FFMPEG, ["-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-framerate", String(FPS), "-c:v", "mjpeg", "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p", "-r", String(FPS), outPath], { stdio: ["pipe", "ignore", "pipe"] });
+      const ff = spawn(FFMPEG, ["-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-framerate", String(FPS), "-c:v", "mjpeg", "-i", "-", "-threads", "2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p", "-r", String(FPS), outPath], { stdio: ["pipe", "ignore", "pipe"] });
       let err = "";
       ff.stderr.on("data", (d) => (err += String(d)));
       const done = once(ff, "close");

@@ -42,7 +42,9 @@ async function process(job: Job<Payload>) {
 async function onFailed(job: Job<Payload> | undefined, err: Error) {
   if (!job) return;
   if (err instanceof UnrecoverableError || err.name === "UnrecoverableError") return; // already handled
-  const final = job.attemptsMade >= (job.opts.attempts ?? 1);
+  // A job whose process died twice (e.g. out of memory) is given up by the queue whatever attempts are left:
+  // without this the content would stay "in production" forever and nobody would be told.
+  const final = /stalled more than allowable/i.test(err.message) || job.attemptsMade >= (job.opts.attempts ?? 1);
   log.warn("job.failed", { id: job.id, name: job.name, attempt: job.attemptsMade, final, error: err.message });
   if (!final) return;
   const { __recordId, ...data } = job.data;

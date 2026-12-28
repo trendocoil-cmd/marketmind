@@ -1,5 +1,6 @@
 import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import sharp from "sharp";
 import { z } from "zod";
 import { join } from "node:path";
 import { AppError, assertTransition, canTransition, createLogger, resolveSpeaker, voicesFor, type ContentStatus, type JobPayloads, type ReelSceneJob } from "@marketmind/core";
@@ -15,6 +16,7 @@ import { brandSurface, mediaUrl, readMediaBytes, renderBrandCard, saveGenerated,
 import { openMotionStudio, type MotionStudio } from "./motion";
 import { composeReel, cutAudio, focusDevice, renderPhotoPost, renderProductPost, speedAudio, speedVideo, extractCover, mediaDuration, renderScreenScene, silences, synthWhoosh, toPng, type ComposeScene } from "./compose";
 import { notify } from "../notifications";
+import { choosePhotos, isReference, postable, type PhotoChoice } from "./photo-choice";
 import { brandLook, brandTemplates, describeMedia, isTemplate, mediaView } from "./media-insight";
 import { hasDigits, westernDigits } from "./digits";
 import { submitForApproval } from "./workflow";
@@ -100,7 +102,7 @@ async function designProductPost(b: BrandBrain, item: ContentItem, media: MediaF
  * The owner's real photo as a feed tile in the business's one look (its Creative Playbook: grade + frame), so the
  * profile grid reads as one designed brand. The original upload is never changed; a styled copy is saved.
  */
-async function stylePhotoPost(b: BrandBrain, item: ContentItem, media: MediaFile, headline: string): Promise<MediaFile> {
+async function stylePhotoPost(b: BrandBrain, item: ContentItem, media: MediaFile, headline: string, builtFrom: MediaFile[] = [media]): Promise<MediaFile> {
   try {
     const look = gridLook(b.business, b.profile?.creativePlaybook);
     const aspect = aspectFor(item.type);
@@ -113,7 +115,7 @@ async function stylePhotoPost(b: BrandBrain, item: ContentItem, media: MediaFile
       accent: brandSurface(b.profile?.brandColors ?? []).accent, rtl: b.locale !== "en",
       logo: logoFile ? await readMediaBytes(logoFile).catch(() => null) : null,
     });
-    return await saveUpload({ businessId: b.business.id, fileName: `photo-${item.id}.png`, declaredMime: "image/png", bytes: new Uint8Array(png), tags: ["ai", "visual", "designed", "photo-styled", `from:${media.id}`], source: "GENERATED" });
+    return await saveUpload({ businessId: b.business.id, fileName: `photo-${item.id}.png`, declaredMime: "image/png", bytes: new Uint8Array(png), tags: ["ai", "visual", "designed", "photo-styled", ...builtFrom.map((m, i) => `${i ? "ref" : "from"}:${m.id}`)], source: "GENERATED" });
   } catch (err) {
     log.warn("photo.style_failed", { itemId: item.id, reason: (err as Error).message.slice(0, 160) });
     return media;
@@ -128,7 +130,7 @@ type MediaLink = { mediaId: string; role: string; position: number };
  * No AI image is made, so a carousel costs only its text.
  */
 async function designCarousel(b: BrandBrain, item: ContentItem, copy: Pick<PostCopy, "hook" | "headline" | "caption" | "cta" | "textOverlay">, seed: Awaited<ReturnType<typeof latestVersion>>, agentRunId?: string, extraInstruction?: string): Promise<{ links: MediaLink[]; plan: CarouselPlan }> {
-  const { images, catalog } = await reelPool(b.business.id, seed, agentRunId);
+  const { images, catalog } = await reelPool(b.business.id, seed, agentRunId, item.id);
   const plan = await writeCarouselPlan(b, item, copy, catalog, agentRunId, extraInstruction);
   const colors = b.profile?.brandColors ?? [];
   const rtl = b.locale !== "en";
@@ -141,7 +143,7 @@ async function designCarousel(b: BrandBrain, item: ContentItem, copy: Pick<PostC
   const pngs: Uint8Array[] = [];
   for (const s of plan.slides.slice(0, 8)) {
     const m = images[Number(/^img(\d+)$/.exec(s.mediaRef.trim())?.[1]) - 1];
-    if (m && !used.has(m.id)) {
+    if (m && !used.has(m.id) && !isReference(m)) {
       used.add(m.id);
       const view = (isScreen(m) ? mediaView(m) : "mockup") as "mobile_screen" | "desktop_screen" | "mockup";
       // A designed slide of the owner's is cut down to its phone; raw screenshots go in as they are.
@@ -170,9 +172,97 @@ async function templateBytes(m: MediaFile | null): Promise<Uint8Array | undefine
 /** Owner screenshots/mockups (not photos) are designed into a post; photos are posted as they are. */
 const isScreen = (m: MediaFile) => ["mobile_screen", "desktop_screen", "mockup"].includes(mediaView(m) ?? "");
 
-function pickOwnerImage(media: Awaited<ReturnType<typeof brandMedia>>, item: ContentItem, seed: number): MediaFile | null {
-  const pool = item.goal === "PROMOTE_PRODUCT" || item.goal === "OFFER" ? media.productImages : [...media.businessImages, ...media.productImages];
-  return pool.length ? pool[seed % pool.length]! : null;
+/** How many other posts show each of the owner's photos (directly, or as the photo a designed picture was built on). */
+async function photoUsage(businessId: string, exceptItemId: string): Promise<Map<string, number>> {
+  const rows = await prisma.contentMedia.findMany({
+    where: { version: { contentItem: { businessId, id: { not: exceptItemId }, type: { not: "REEL" }, status: { notIn: ["REJECTED", "ARCHIVED", "FAILED"] } } } },
+    select: { mediaId: true, media: { select: { tags: true } }, version: { select: { id: true, contentItem: { select: { currentVersionId: true } } } } },
+  });
+  const used = new Map<string, number>();
+  const add = (id: string) => used.set(id, (used.get(id) ?? 0) + 1);
+  for (const r of rows) {
+    if (r.version.id !== r.version.contentItem.currentVersionId) continue;
+    add(r.mediaId);
+    for (const t of r.media.tags) if (t.startsWith("from:")) add(t.slice(5));
+  }
+  // Posts being made right now in this worker: their picture is not saved yet, but the photo is taken.
+  for (const [itemId, c] of claims) {
+    if (Date.now() - c.at > 15 * 60_000) claims.delete(itemId);
+    else if (itemId !== exceptItemId && c.businessId === businessId) add(c.mediaId);
+  }
+  return used;
+}
+const claims = new Map<string, { businessId: string; mediaId: string; at: number }>();
+
+const VisualReviewSchema = z.object({ ok: z.boolean(), problem: z.string().describe("empty when ok; otherwise the visible mistake in a few words") });
+
+/** A designer's last look before the owner sees the picture. Best effort: when the check itself fails, it passes. */
+async function reviewVisual(b: BrandBrain, picture: Uint8Array, hero: Uint8Array, topic: string, agentRunId?: string) {
+  const { data } = await generateJson(
+    { businessId: b.business.id, agent: "IMAGE_CREATOR", operation: "content.imageReview", agentRunId },
+    {
+      system: "You are a strict art director checking a picture before it goes on a business's Instagram.",
+      prompt: `Image 1 is the finished picture for a post by ${b.business.name} (${b.business.industry ?? "local business"}) about: "${topic}". Image 2 is the business's real photo it was built from.
+Reject (ok=false) only for something a customer would notice: empty or half-empty shelves, counters or displays; a picture that has nothing to do with the topic; the product turned into a different product than in image 2; garbled or invented text or logos; deformed hands, faces or objects; food that looks spoiled or artificial.`,
+      schema: VisualReviewSchema, schemaName: "visual_review", images: await Promise.all([picture, hero].map(shrink)), effort: "low", maxTokens: 800,
+    },
+    () => ({ ok: true, problem: "" }),
+  ).catch(() => ({ data: { ok: true, problem: "" } }));
+  return data;
+}
+
+async function shrink(bytes: Uint8Array): Promise<{ data: Uint8Array; mimeType: string }> {
+  const jpg = await sharp(Buffer.from(bytes), { limitInputPixels: 80_000_000 }).rotate().resize({ width: 1536, height: 1536, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
+  return { data: new Uint8Array(jpg), mimeType: "image/jpeg" };
+}
+
+/**
+ * The post's picture, designed from the owner's own photos: the chosen photo is the subject, the others show the
+ * place, and the result is a new finished picture (never the raw upload again). It is checked once and re-made once
+ * at our expense. When no designed picture can be made, a real photo that is good enough to publish is used instead.
+ */
+async function designFromPhotos(b: BrandBrain, item: ContentItem, choice: PhotoChoice<MediaFile>, copy: Pick<PostCopy, "visualPrompt" | "headline" | "textOverlay">, opts: { request?: string; agentRunId?: string } = {}): Promise<MediaFile> {
+  const { hero, support, spare } = choice;
+  const headline = copy.headline || copy.textOverlay;
+  claims.set(item.id, { businessId: b.business.id, mediaId: hero.id, at: Date.now() });
+  if (isScreen(hero)) return designProductPost(b, item, hero, headline);
+  let paid = false;
+  try {
+    const heroBytes = await readMediaBytes(hero);
+    const references = await Promise.all([heroBytes, ...(await Promise.all(support.map((m) => readMediaBytes(m))))].map(shrink));
+    const topic = item.topic ?? item.title ?? headline;
+    const make = async (fix?: string) => {
+      const { images, providerKey } = await generateImages(
+        { businessId: b.business.id, agent: "IMAGE_CREATOR", operation: "content.image", agentRunId: opts.agentRunId, credit: { op: "image.generate", units: fix ? 0 : 1 } },
+        {
+          prompt: `Create a new, finished advertising photograph for an Instagram post about: "${topic}".
+Art direction: ${copy.visualPrompt}
+${opts.request ? `The owner asked for this change: "${opts.request}".\n` : ""}Photo 1 is the business's real photo (${hero.altText ?? "their product"}) and its product is the subject: keep the product itself true (same kind, cut, shape, colour, texture), and give it a new composition, angle, light and setting; do not copy the framing or the background of the photo.
+${support.map((m, i) => `Photo ${i + 2} is another real photo of theirs (${m.altText ?? "their place"})${isReference(m) ? ": use it only to know what the place looks like, never repeat it" : ": use what helps the subject"}.`).join("\n")}
+Any shelf, counter or display in the picture is full and tidy, never empty. If a sign or a label would be visible, leave it out of the frame or out of focus. Photorealistic, natural colours, appetising where it is food, clean background, room to breathe near the top corners.${fix ? `\nA previous attempt was rejected for: ${fix}. Avoid it.` : ""}`,
+          aspectRatio: aspectFor(item.type), style: b.profile?.visualStyle ?? undefined, references, count: 1,
+        },
+      );
+      // Demo mode has no real designer: the owner's photo is shown instead of a placeholder.
+      if (providerKey === "mock") throw new AppError("AI_NO_PROVIDER", "No image provider");
+      paid = true;
+      const file = await saveGenerated(b.business.id, images[0]!, `ai-visual-${item.id}`, ["visual"]);
+      return { file, review: await reviewVisual(b, await readMediaBytes(file), heroBytes, topic, opts.agentRunId) };
+    };
+    let made = await make();
+    if (!made.review.ok) {
+      log.warn("visual.rejected", { itemId: item.id, problem: made.review.problem });
+      made = await make(made.review.problem);
+      if (!made.review.ok && spare) throw new AppError("AI_PROVIDER_ERROR", `Picture failed review: ${made.review.problem}`);
+    }
+    return await stylePhotoPost(b, item, made.file, headline, [hero, ...support]);
+  } catch (err) {
+    if (paid) await refundCredits(b.business.id, creditCost("image.generate", 1), "Failed: content.image");
+    if (!spare) throw err;
+    log.warn("visual.design_failed", { itemId: item.id, reason: (err as Error).message.slice(0, 200) });
+    claims.set(item.id, { businessId: b.business.id, mediaId: spare.id, at: Date.now() });
+    return isScreen(spare) ? designProductPost(b, item, spare, headline) : stylePhotoPost(b, item, spare, headline);
+  }
 }
 
 async function scoreData(scores: PostCopy["scores"]) {
@@ -194,15 +284,13 @@ export async function generatePost(businessId: string, contentItemId: string, ag
       const b = await loadBrandBrain(businessId);
       const seed = await latestVersion(contentItemId);
       await progress("Writing your caption...");
-      const copy = await writePostCopy(b, item, seed, agentRunId);
+      const { images: pool, catalog } = await reelPool(businessId, seed, agentRunId, item.id);
+      const copy = await writePostCopy(b, item, seed, agentRunId, undefined, catalog);
       await progress("Designing your visual...");
-      const media = await brandMedia(businessId);
-      const pick = (await prisma.contentItem.count({ where: { businessId } })) + (seed?.number ?? 0);
-      const ownerImage = pickOwnerImage(media, item, pick);
       let links: MediaLink[];
       let script: Prisma.InputJsonValue | undefined;
       if (item.type === "CAROUSEL") {
-        if (copy.needsRealMedia && !media.productImages.length && !media.businessImages.length) {
+        if (copy.needsRealMedia && !pool.length) {
           await askForRealMedia(b, item);
           throw new AppError("VALIDATION", "This post needs the business's real photos or screenshots", { retryable: false, userMessageKey: "errors.NEEDS_OWNER_MEDIA" });
         }
@@ -212,21 +300,15 @@ export async function generatePost(businessId: string, contentItemId: string, ag
         script = { carousel: c.plan } as Prisma.InputJsonValue;
       } else {
       let visual: MediaFile;
-      if (copy.needsRealMedia) {
+      if (copy.needsRealMedia && !pool.length) {
         // The post shows the business's own product/screens/place: only the owner's real media will do. Never fake it.
-        const real = [...media.productImages, ...media.businessImages];
-        if (!real.length) {
-          await askForRealMedia(b, item);
-          throw new AppError("VALIDATION", "This post needs the business's real photos or screenshots", { retryable: false, userMessageKey: "errors.NEEDS_OWNER_MEDIA" });
-        }
-        visual = ownerImage ?? real[pick % real.length]!;
-        visual = isScreen(visual) ? await designProductPost(b, item, visual, copy.headline || copy.textOverlay) : await stylePhotoPost(b, item, visual, copy.headline || copy.textOverlay);
-      } else if (ownerImage && (item.goal === "PROMOTE_PRODUCT" || item.goal === "OFFER" || item.goal === "TESTIMONIAL")) {
-        // Prefer the owner's real product photo for product/offer posts, in the grid's look; AI visual otherwise.
-        visual = isScreen(ownerImage) ? await designProductPost(b, item, ownerImage, copy.headline || copy.textOverlay) : await stylePhotoPost(b, item, ownerImage, copy.headline || copy.textOverlay);
-      } else {
-        visual = await createVisual(b, item, copy, agentRunId);
+        await askForRealMedia(b, item);
+        throw new AppError("VALIDATION", "This post needs the business's real photos or screenshots", { retryable: false, userMessageKey: "errors.NEEDS_OWNER_MEDIA" });
       }
+      const fromOwner = copy.needsRealMedia || copy.photoRefs.length > 0 || item.goal === "PROMOTE_PRODUCT" || item.goal === "OFFER" || item.goal === "TESTIMONIAL";
+      // Usage is read at the last moment, so a post made in parallel is already counted.
+      const choice = fromOwner ? choosePhotos(pool, copy.photoRefs, await photoUsage(businessId, item.id)) : null;
+      visual = choice ? await designFromPhotos(b, item, choice, copy, { agentRunId }) : await createVisual(b, item, copy, agentRunId);
       links = [{ mediaId: visual.id, role: "main", position: 0 }];
       }
       const version = await prisma.contentVersion.create({
@@ -368,7 +450,7 @@ export async function generateReel(businessId: string, contentItemId: string, ag
 }
 
 /** The owner's real media a Reel can use, catalogued (described once by vision) with refs img1…/vid1… for the writer. */
-async function reelPool(businessId: string, seed: Awaited<ReturnType<typeof latestVersion>>, agentRunId?: string) {
+async function reelPool(businessId: string, seed: Awaited<ReturnType<typeof latestVersion>>, agentRunId?: string, itemId?: string) {
   const media = await brandMedia(businessId);
   // Only real media the owner attached; a previous version's AI output (the old Reel, its cover) is never a scene.
   const seedReal = seed?.media.filter((m) => (m.media.source !== "GENERATED" || m.media.tags.includes("edited")) && !m.media.deletedAt && !m.media.tags.includes("logo")).map((m) => m.media) ?? [];
@@ -378,13 +460,15 @@ async function reelPool(businessId: string, seed: Awaited<ReturnType<typeof late
   const byAge = (a: MediaFile, z: MediaFile) => a.createdAt.getTime() - z.createdAt.getTime() || a.id.localeCompare(z.id);
   // Pictures the owner had edited for a Reel stay available, so an edit is never paid for twice.
   const edited = await prisma.mediaFile.findMany({ where: { businessId, kind: "IMAGE", deletedAt: null, tags: { has: "edited" } }, orderBy: { createdAt: "desc" }, take: 6 });
-  let images = uniq([...seedReal.filter((m) => m.kind === "IMAGE"), ...edited, ...media.productImages, ...media.businessImages]).sort(byAge).slice(0, 20);
+  let images = uniq([...seedReal.filter((m) => m.kind === "IMAGE"), ...edited, ...media.productImages, ...media.businessImages]).sort(byAge).slice(-40);
   // Like a designer, look through the folder first: what is each photo / screenshot?
   await describeMedia(businessId, images, agentRunId);
   // Freshly described templates leave the pool too.
   images = images.filter((m) => !isTemplate(m));
+  const used = itemId ? await photoUsage(businessId, itemId) : new Map<string, number>();
+  const note = (m: MediaFile) => `${isReference(m) ? ", reference only" : ""}${used.get(m.id) ? ", already used" : ""}`;
   const catalog = [
-    ...images.map((m, k) => `img${k + 1} (${mediaView(m) ?? "photo"}): ${m.altText || m.fileName}`),
+    ...images.map((m, k) => `img${k + 1} (${mediaView(m) ?? "photo"}${note(m)}): ${m.altText || m.fileName}`),
     ...videos.slice(0, 10).map((m, k) => `vid${k + 1} (video): ${m.altText || m.fileName}`),
   ].join("\n");
   return { images, videos, catalog };
@@ -416,7 +500,7 @@ export async function speakNumbers(ctx: { businessId: string; agent: "REEL_CREAT
 }
 
 /** Voiceover per scene (sets each scene's real length) + which owner media each scene uses. */
-async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, targetSec: number, videos: MediaFile[], images: MediaFile[], agentRunId?: string): Promise<RenderScene[]> {
+async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, targetSec: number, videos: MediaFile[], images: MediaFile[], agentRunId?: string, ownerPicks = false): Promise<RenderScene[]> {
   const durations = planDurations(script, targetSec);
   const voiceOn = await hasRealProvider("VOICE");
   const presenterOn = await hasRealProvider("PRESENTER");
@@ -424,21 +508,24 @@ async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, 
   let v = 0;
   let im = 0;
   const used = new Set<string>();
+  // Photos that only show what the place looks like (an empty shop) are not scenes, unless the owner asked for one.
+  const show = postable(images);
   const out: RenderScene[] = [];
   for (const [i, s] of script.scenes.entries()) {
     const scene: RenderScene = { source: s.source, durationSec: durations[i]!, subtitle: spokenText(s.voiceover), headline: s.overlay };
     if (s.source === "presenter" && !presenterOn) scene.source = "ai_video";
     // AI footage is the costly part: at most 3 clips per Reel; past that a scene shows an unused owner picture.
-    if (scene.source === "ai_video" && out.filter((x) => x.source === "ai_video").length >= MAX_AI_CLIPS && images.some((m) => !used.has(m.id))) scene.source = "uploaded_image";
+    if (scene.source === "ai_video" && out.filter((x) => x.source === "ai_video").length >= MAX_AI_CLIPS && show.some((m) => !used.has(m.id))) scene.source = "uploaded_image";
     // Plain text slides are only for the end card: a middle "card" shows a real screen not used yet, else footage.
     const isLast = i === script.scenes.length - 1 && script.scenes.length > 1;
     if (scene.source === "card" && !isLast) {
-      const unused = images.filter((m) => !used.has(m.id));
+      const unused = show.filter((m) => !used.has(m.id));
       scene.source = unused.length ? "uploaded_image" : "ai_video";
     }
     // The writer names the file that fits the scene (imgN / vidN); otherwise the next one not used yet.
     const ref = /^(img|vid)(\d+)$/.exec((s.mediaRef ?? "").trim());
-    const named = ref ? (ref[1] === "img" ? images : videos)[Number(ref[2]) - 1] : undefined;
+    const pointed = ref ? (ref[1] === "img" ? images : videos)[Number(ref[2]) - 1] : undefined;
+    const named = pointed && (ownerPicks || pointed.kind === "VIDEO" || show.includes(pointed)) ? pointed : undefined;
     const next = (list: MediaFile[], k: number) => list.find((m) => !used.has(m.id)) ?? list[k % list.length];
     if (scene.source === "uploaded_video") {
       const m = named?.kind === "VIDEO" ? named : videos.length ? next(videos, v++) : undefined;
@@ -447,7 +534,7 @@ async function planScenes(b: BrandBrain, item: ContentItem, script: ReelScript, 
     }
     // A scene planned around the owner's real media never turns into invented AI footage: no media → a designed card.
     if (scene.source === "uploaded_image") {
-      const m = named?.kind === "IMAGE" ? named : images.length ? next(images, im++) : undefined;
+      const m = named?.kind === "IMAGE" ? named : show.length ? next(show, im++) : undefined;
       if (m) scene.mediaId = m.id;
       else scene.source = "card";
     }
@@ -581,7 +668,7 @@ async function startReelRender(b: BrandBrain, item: ContentItem, version: Conten
   const videoOn = await hasRealProvider("VIDEO");
   const tier = (await getEntitlements(businessId)).planKey ?? undefined;
   const jobs: ReelSceneJob[] = [];
-  const photos = images.filter((m) => (mediaView(m) ?? "photo") === "photo");
+  const photos = postable(images.filter((m) => (mediaView(m) ?? "photo") === "photo"));
   // All footage or none: a Reel whose people scenes silently fall back to stills looks broken. Check the
   // video credits for every clip up front and stop with a clear "top up" error instead.
   if (videoOn) {
@@ -611,7 +698,7 @@ async function startReelRender(b: BrandBrain, item: ContentItem, version: Conten
       // Only a real camera photo can be a start frame: an animated screenshot turns into fake hands holding fake phones.
       // The photo the writer chose for this scene; else the next photo no other scene uses.
       const usedFrames = new Set(plan.map((p) => p.frameId ?? p.mediaId).filter(Boolean));
-      const frame = photos.find((m) => m.id === scene.frameId) ?? photos.find((m) => !usedFrames.has(m.id)) ?? (photos.length ? photos[im++ % photos.length]! : null);
+      const frame = images.find((m) => m.id === scene.frameId) ?? photos.find((m) => !usedFrames.has(m.id)) ?? (photos.length ? photos[im++ % photos.length]! : null);
       if (frame) scene.frameId = frame.id;
       if (!videoOn) {
         // Demo / dev: no video vendor → the owner's photo (slow push-in) or a branded card.
@@ -1003,11 +1090,12 @@ export async function reviseItem(p: { businessId: string; contentItemId: string;
   const item = await prisma.contentItem.findFirstOrThrow({ where: { id: p.contentItemId, businessId: p.businessId } });
   const current = await latestVersion(p.contentItemId);
   if (!current) throw new AppError("NOT_FOUND", "Nothing to revise yet");
-  await setStatus(item, "GENERATING", { lastError: null });
+  // Already GENERATING = this same job is running again after its worker died: carry on instead of getting stuck.
+  if (item.status !== "GENERATING") await setStatus(item, "GENERATING", { lastError: null });
   try {
     const b = await loadBrandBrain(p.businessId);
     if (item.type === "REEL") return await reviseReel(b, item, current, p);
-    const { images, catalog } = await reelPool(p.businessId, current);
+    const { images, catalog } = await reelPool(p.businessId, current, undefined, item.id);
     const imageCount = current.media.filter((m) => m.role === "main" || m.role === "slide").length;
     const rev = await reviseContent(b, item, current, p.request, undefined, catalog, imageCount);
     const regenerate = p.regenerateVisual || rev.regenerateVisual;
@@ -1021,12 +1109,15 @@ export async function reviseItem(p: { businessId: string; contentItemId: string;
         `Owner's change request: ${p.request}${prev ? `\nCurrent slides (keep them as they are unless the request or the revised text changes them): ${JSON.stringify(prev)}` : ""}`);
       mediaLinks = c.links;
       script = { carousel: c.plan } as Prisma.InputJsonValue;
-    } else if (ownerPick) {
-      // The owner's real screen/photo, designed on their own backdrop: never an AI drawing of their product.
-      const visual = isScreen(ownerPick) ? await designProductPost(b, item, ownerPick, rev.headline || rev.textOverlay) : ownerPick;
-      mediaLinks = [{ mediaId: visual.id, role: "main", position: 0 }];
-    } else if (regenerate) {
-      const visual = await createVisual(b, item, { visualPrompt: rev.visualPrompt, headline: rev.headline, textOverlay: rev.textOverlay });
+    } else if (ownerPick || regenerate) {
+      // A new picture, designed from the owner's real photos. The photo named by the editor wins; otherwise one that
+      // neither this post's current picture nor another post shows.
+      const shown = new Set(current.media.flatMap((m) => [m.mediaId, ...m.media.tags.filter((t) => t.startsWith("from:")).map((t) => t.slice(5))]));
+      const choice: PhotoChoice<MediaFile> | null = ownerPick
+        ? { hero: ownerPick, support: [], spare: ownerPick }
+        : choosePhotos(images, [], await photoUsage(p.businessId, item.id), shown);
+      const text = { visualPrompt: rev.visualPrompt, headline: rev.headline, textOverlay: rev.textOverlay };
+      const visual = choice ? await designFromPhotos(b, item, choice, text, { request: p.request }) : await createVisual(b, item, text);
       mediaLinks = [{ mediaId: visual.id, role: "main", position: 0 }];
     }
     const version = await prisma.contentVersion.create({
@@ -1138,7 +1229,7 @@ async function reviseReel(b: BrandBrain, item: ContentItem, current: NonNullable
       throw new AppError("AI_PROVIDER_ERROR", "Editing the picture failed. Please try again in a few minutes.");
     }
   }
-  const plan = await planScenes(b, item, rev, targetSec, videos, images);
+  const plan = await planScenes(b, item, rev, targetSec, videos, images, undefined, true);
   // Only now (edits and narration done) the new version and the reply to the owner exist.
   const version = await createVersion();
   await prisma.reel.update({ where: { contentItemId: item.id }, data: { renderStatus: "RUNNING" } });

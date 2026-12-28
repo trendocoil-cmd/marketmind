@@ -142,12 +142,26 @@ export function openAiImage(cfg: ProviderRuntimeConfig): ImageProvider {
         "Do not add any text, letters, logos, labels or signage unless the prompt explicitly asks for them.",
         "Social-media ready, high quality.",
       ].filter(Boolean).join(" ");
-      const res = await fetch("https://api.openai.com/v1/images/generations", {
-        method: "POST",
-        headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-        body: JSON.stringify({ model, prompt, size: OPENAI_SIZES[req.aspectRatio], n: req.count ?? 1, output_format: "jpeg" }),
-        signal: req.signal ?? AbortSignal.timeout(180_000),
-      });
+      let res: Response;
+      if (req.references?.length) {
+        // A new picture built from the business's own photos goes through the edits endpoint, which takes several images.
+        const form = new FormData();
+        form.append("model", model);
+        for (const [i, r] of req.references.entries()) form.append("image[]", new Blob([r.data as BlobPart], { type: r.mimeType }), `photo-${i + 1}.${r.mimeType.includes("png") ? "png" : "jpg"}`);
+        form.append("prompt", prompt);
+        form.append("size", OPENAI_SIZES[req.aspectRatio]);
+        form.append("n", String(req.count ?? 1));
+        form.append("quality", "high");
+        form.append("output_format", "jpeg");
+        res = await fetch("https://api.openai.com/v1/images/edits", { method: "POST", headers: { authorization: `Bearer ${apiKey}` }, body: form, signal: req.signal ?? AbortSignal.timeout(230_000) });
+      } else {
+        res = await fetch("https://api.openai.com/v1/images/generations", {
+          method: "POST",
+          headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+          body: JSON.stringify({ model, prompt, size: OPENAI_SIZES[req.aspectRatio], n: req.count ?? 1, output_format: "jpeg" }),
+          signal: req.signal ?? AbortSignal.timeout(180_000),
+        });
+      }
       if (!res.ok) throw new AppError("AI_PROVIDER_ERROR", `OpenAI images ${res.status}: ${(await res.text()).slice(0, 300)}`);
       const body = (await res.json()) as { data: { b64_json?: string; url?: string }[] };
       return {
