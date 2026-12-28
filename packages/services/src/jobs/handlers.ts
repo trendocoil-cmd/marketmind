@@ -131,13 +131,13 @@ export const handlers: { [N in JobName]: Handler<N> } = {
   "cron.monthlyCycle": h(async (_d, ctx) => {
     const businesses = await prisma.business.findMany({
       where: { deletedAt: null, suspendedAt: null, subscriptions: { some: { status: { in: ["ACTIVE", "TRIALING"] } } } },
-      select: { id: true, timezone: true, autoNextMonthPlan: true },
+      select: { id: true, timezone: true, autoNextMonthPlan: true, autoGenerateMonthly: true, autoAnalyze: true },
     });
     let planned = 0;
     let reports = 0;
     for (const b of businesses) {
       // Holiday greetings for the coming days (produced just-in-time like any planned idea).
-      await planUpcomingGreetings(b.id).catch((e) => ctx.log.warn("greetings.failed", { businessId: b.id, error: (e as Error).message }));
+      if (b.autoGenerateMonthly) await planUpcomingGreetings(b.id).catch((e) => ctx.log.warn("greetings.failed", { businessId: b.id, error: (e as Error).message }));
       const today = new Intl.DateTimeFormat("en-CA", { timeZone: b.timezone, day: "2-digit" }).format(new Date());
       const thisMonth = monthKey(new Date(), b.timezone);
       if (today === "25" && b.autoNextMonthPlan) {
@@ -149,7 +149,7 @@ export const handlers: { [N in JobName]: Handler<N> } = {
           planned++;
         }
       }
-      if (today === "01") {
+      if (today === "01" && b.autoAnalyze) {
         const prev = prevMonthKey(thisMonth);
         const exists = await prisma.monthlyReport.findUnique({ where: { businessId_month: { businessId: b.id, month: prev } } });
         if (!exists) {
